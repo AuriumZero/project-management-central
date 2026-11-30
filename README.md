@@ -60,10 +60,14 @@ npm install
 npm run dev        # http://localhost:5173/project-management-central/
 npm test           # run the test suite once
 npm run build      # production build in dist/
+npm run build:offline  # one self-contained HTML file in dist-offline/
 ```
+
+## Offline copy
+
+CI builds a single HTML file with everything inline and publishes it next to the app, so the live site's **Download offline copy** link always matches the latest version. Each workflow run also keeps it as an `offline-copy` artifact. The offline copy keeps its own data in the browser, separate from the site: use Back up data and Restore to move projects between them.
 
 ## Roadmap
 
 - Optional cloud sync so the same data shows up on every device
-- Critical path highlighting
 - Keyboard controls for moving and resizing bars

@@ -26,6 +26,9 @@ type Dialog =
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
+/** True in the downloaded single-file copy, which is opened from disk. */
+const isOfflineCopy = typeof location !== 'undefined' && location.protocol === 'file:'
+
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 const holidayCount = (p: Project) => (p.usHolidays ? 1 : 0) + (p.customHolidays?.length ?? 0)
@@ -203,6 +206,14 @@ export default function App({ initialState }: { initialState?: AppState }) {
         <div className="rail-foot">
           <button className="btn ghost small" onClick={() => setDialog({ kind: 'backup' })}>Back up data</button>
           <button className="btn ghost small" onClick={() => fileInput.current?.click()}>Restore</button>
+          {!isOfflineCopy && (
+            <a
+              className="btn ghost small"
+              href={`${import.meta.env.BASE_URL}project-management-central-offline.html`}
+              download
+              title="One HTML file you can open with no internet. It keeps its own data, separate from this site: use Back up data and Restore to move projects between them."
+            >Download offline copy</a>
+          )}
           <input
             ref={fileInput}
             type="file"

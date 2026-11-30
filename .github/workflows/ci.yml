@@ -25,6 +25,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The single-file copy for offline use, served next to the app and kept as a download on each run.
+      - run: npm run build:offline
+      - run: cp dist-offline/project-management-central-offline.html dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: offline-copy
+          path: dist-offline/project-management-central-offline.html
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
