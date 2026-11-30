@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addWorkdays, isWorkday, nextWorkday, prevWorkday, snapWorkday, workdayOffset, workdaysBetween } from './calendar'
+import { addWorkdays, calendarOf, holidayName, holidaysBetween, isWorkday, nextWorkday, prevWorkday, snapWorkday, workdayOffset, workdaysBetween } from './calendar'
 import { toDay } from './dates'
 
 // 2026-10-02 is a Friday; 10-03/04 are the weekend; 10-05 is a Monday.
@@ -67,5 +67,35 @@ describe('calendar with US holidays', () => {
   it('leaves dates alone when holidays are off', () => {
     const off = { week: 'weekdays', usHolidays: false } as const
     expect(addWorkdays(wed, 1, off)).toBe(wed + 1)
+  })
+})
+
+describe('custom holidays', () => {
+  const custom = [
+    { id: '1', name: 'Christmas Eve', date: '2026-12-24', yearly: true },
+    { id: '2', name: 'Offsite', date: '2026-10-07', yearly: false },
+    { id: '3', name: '', date: '2026-08-14', yearly: false },
+  ]
+  const cal = calendarOf({ workWeek: 'weekdays', customHolidays: custom })
+
+  it('builds a calendar only when something is off', () => {
+    expect(calendarOf({ workWeek: 'weekdays' })).toBe('weekdays')
+    expect(calendarOf({ workWeek: 'all', usHolidays: false, customHolidays: [] })).toBe('all')
+    expect(cal).toMatchObject({ week: 'weekdays', usHolidays: false })
+  })
+
+  it('repeats yearly days and keeps one-off days to their year', () => {
+    expect(isWorkday(toDay('2026-12-24'), cal)).toBe(false)
+    expect(isWorkday(toDay('2027-12-24'), cal)).toBe(false)
+    expect(isWorkday(toDay('2026-10-07'), cal)).toBe(false)
+    expect(isWorkday(toDay('2027-10-07'), cal)).toBe(true)
+    expect(isWorkday(toDay('2026-12-25'), cal)).toBe(true) // federal holidays are off here
+  })
+
+  it('names the days, falling back to "Day off"', () => {
+    expect(holidayName(toDay('2026-12-24'), cal)).toBe('Christmas Eve')
+    expect(holidayName(toDay('2026-08-14'), cal)).toBe('Day off')
+    const both = calendarOf({ workWeek: 'weekdays', usHolidays: true, customHolidays: custom })
+    expect(holidaysBetween(toDay('2026-12-20'), toDay('2026-12-31'), both).map((h) => h.name)).toEqual(['Christmas Eve', 'Christmas Day'])
   })
 })

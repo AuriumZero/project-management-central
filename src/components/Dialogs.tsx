@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { Dispatch } from 'react'
 import { calendarOf } from '../lib/calendar'
-import type { Calendar } from '../lib/calendar'
-import { fromDay, toDay, today } from '../lib/dates'
+import type { Calendar, CustomHoliday } from '../lib/calendar'
+import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
+import { usHolidays } from '../lib/holidays'
 import { nameFromFile, readPlan } from '../lib/importPlan'
 import { childrenOf, dropsLinks, outline } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
@@ -413,6 +414,72 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
           </p>
         </>
       )}
+    </Modal>
+  )
+}
+
+/** Which days a project takes off: US federal holidays and the user's own days. */
+export function HolidaysDialog({ project, dispatch, onClose, toast }: DialogBase & { project: Project }) {
+  const [us, setUs] = useState(!!project.usHolidays)
+  const [days, setDays] = useState<CustomHoliday[]>(project.customHolidays ?? [])
+  const [error, setError] = useState('')
+  const year = new Date(today() * 86_400_000).getUTCFullYear()
+
+  const change = (id: string, patch: Partial<CustomHoliday>) => setDays((list) => list.map((d) => (d.id === id ? { ...d, ...patch } : d)))
+  const add = () => setDays((list) => [...list, { id: makeId(), name: '', date: '', yearly: true }])
+
+  const save = () => {
+    if (days.some((d) => !isValidDate(d.date))) return setError('Pick a date for each day off, or remove it.')
+    const customHolidays = days
+      .map((d) => ({ ...d, name: d.name.trim() || 'Day off' }))
+      .sort((a, b) => (a.yearly ? a.date.slice(5) : a.date).localeCompare(b.yearly ? b.date.slice(5) : b.date))
+    dispatch({ type: 'setHolidays', usHolidays: us, customHolidays })
+    onClose()
+    toast('Holidays saved')
+  }
+
+  return (
+    <Modal
+      title="Holidays"
+      onClose={onClose}
+      onSubmit={save}
+      footer={<div className="r">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary">Save</button>
+      </div>}
+    >
+      <p className="note">Holidays are days off: durations, lag and links skip them, and the chart shades them. Task lengths in working days stay the same, so finish dates move.</p>
+      <label className="hol-us">
+        <input type="checkbox" checked={us} onChange={(e) => setUs(e.target.checked)} />
+        <span>
+          <b>US federal holidays</b>
+          <span className="note">The 11 federal holidays on the days they're observed. One on a Saturday is taken the Friday before, one on a Sunday the Monday after.</span>
+        </span>
+      </label>
+      {us && (
+        <details className="hol-list">
+          <summary>See the {year} dates</summary>
+          <ul>
+            {usHolidays(year).map((h) => <li key={h.name}><span className="mono">{formatDay(h.observed, { weekday: 'short', month: 'short', day: 'numeric' })}</span> {h.name}</li>)}
+          </ul>
+        </details>
+      )}
+      <fieldset className="field">
+        <legend>Your own days off</legend>
+        {days.length === 0 && <p className="note">None yet. Add days like Christmas Eve or a company shutdown.</p>}
+        {days.map((d) => (
+          <div key={d.id} className="hol-row">
+            <input className="input" aria-label="Holiday name" placeholder="e.g. Christmas Eve" value={d.name} onChange={(e) => change(d.id, { name: e.target.value })} />
+            <input className="input" type="date" aria-label="Date" value={d.date} onChange={(e) => change(d.id, { date: e.target.value })} />
+            <label className="hol-yearly">
+              <input type="checkbox" checked={d.yearly} onChange={(e) => change(d.id, { yearly: e.target.checked })} /> Every year
+            </label>
+            <button type="button" className="btn ghost small" aria-label={`Remove ${d.name || 'day off'}`} onClick={() => setDays((list) => list.filter((x) => x.id !== d.id))}>Remove</button>
+          </div>
+        ))}
+        <div><button type="button" className="btn small" onClick={add}>+ Add day off</button></div>
+      </fieldset>
+      <FormError message={error} />
     </Modal>
   )
 }

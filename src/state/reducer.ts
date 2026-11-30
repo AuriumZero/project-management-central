@@ -1,6 +1,6 @@
 import { fromDay, toDay } from '../lib/dates'
 import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
-import type { Calendar, WorkWeek } from '../lib/calendar'
+import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import type { AppState, Dependency, Project, Risk, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
@@ -15,7 +15,7 @@ export type Action =
   /** Inline edits. A new start keeps the task's length; `days` sets the length in working days. */
   | { type: 'updateTask'; id: string; patch: Partial<Omit<Task, 'id'>> & { days?: number } }
   | { type: 'setWorkWeek'; workWeek: WorkWeek }
-  | { type: 'setUsHolidays'; on: boolean }
+  | { type: 'setHolidays'; usHolidays?: boolean; customHolidays?: CustomHoliday[] }
   | { type: 'moveTask'; id: string; by: -1 | 1 }
   /**
    * Drag to reorder: puts the task before `before` (or last) among the tasks
@@ -191,9 +191,14 @@ export function reducer(state: AppState, action: Action): AppState {
       return withCurrent(state, (p) =>
         p.workWeek === action.workWeek ? p : rescheduled({ ...p, workWeek: action.workWeek }))
 
-    case 'setUsHolidays':
-      return withCurrent(state, (p) =>
-        !!p.usHolidays === action.on ? p : keepDurations(p, { ...p, usHolidays: action.on }))
+    case 'setHolidays':
+      return withCurrent(state, (p) => {
+        const next = { ...p }
+        if (action.usHolidays !== undefined) next.usHolidays = action.usHolidays
+        if (action.customHolidays !== undefined) next.customHolidays = action.customHolidays
+        const same = !!next.usHolidays === !!p.usHolidays && JSON.stringify(next.customHolidays ?? []) === JSON.stringify(p.customHolidays ?? [])
+        return same ? p : keepDurations(p, next)
+      })
 
     case 'moveTask':
       return withTasks(state, (tasks) => {

@@ -1,4 +1,4 @@
-import { weekday } from './dates'
+import { fromDay, weekday } from './dates'
 import { usHolidayOn } from './holidays'
 
 /**
@@ -7,18 +7,69 @@ import { usHolidayOn } from './holidays'
  */
 export type WorkWeek = 'weekdays' | 'all'
 
+/** A day off the user adds, either once or on the same date every year. */
+export interface CustomHoliday {
+  id: string
+  name: string
+  /** `YYYY-MM-DD`. For a yearly day only the month and day matter. */
+  date: string
+  yearly: boolean
+}
+
 /**
  * A working calendar: a working week, optionally with US federal holidays
- * (on their observed dates) taken out. A bare `WorkWeek` means no holidays.
+ * (on their observed dates) and the user's own days off taken out. A bare
+ * `WorkWeek` means no holidays.
  */
-export type Calendar = WorkWeek | { week: WorkWeek; usHolidays: boolean }
+export type Calendar = WorkWeek | { week: WorkWeek; usHolidays: boolean; custom?: readonly CustomHoliday[] }
 
 const weekOf = (cal: Calendar): WorkWeek => (typeof cal === 'string' ? cal : cal.week)
-const hasHolidays = (cal: Calendar): boolean => typeof cal !== 'string' && cal.usHolidays
 
 /** The calendar a project's dates are counted on. */
-export function calendarOf(project: { workWeek: WorkWeek; usHolidays?: boolean }): Calendar {
-  return project.usHolidays ? { week: project.workWeek, usHolidays: true } : project.workWeek
+export function calendarOf(project: { workWeek: WorkWeek; usHolidays?: boolean; customHolidays?: readonly CustomHoliday[] }): Calendar {
+  const custom = project.customHolidays?.length ? project.customHolidays : undefined
+  if (!project.usHolidays && !custom) return project.workWeek
+  return { week: project.workWeek, usHolidays: !!project.usHolidays, ...(custom ? { custom } : {}) }
+}
+
+interface CustomLookup { once: Map<string, string>; yearly: Map<string, string> }
+const lookups = new WeakMap<readonly CustomHoliday[], CustomLookup>()
+
+/** Custom days indexed by full date and by month-day, built once per list. */
+function lookupFor(list: readonly CustomHoliday[]): CustomLookup {
+  let hit = lookups.get(list)
+  if (!hit) {
+    hit = { once: new Map(), yearly: new Map() }
+    for (const h of list) {
+      if (h.yearly) hit.yearly.set(h.date.slice(5), h.name)
+      else hit.once.set(h.date, h.name)
+    }
+    lookups.set(list, hit)
+  }
+  return hit
+}
+
+/** The name of the holiday that makes `day` a day off on this calendar, if any. Weekends aren't holidays. */
+export function holidayName(day: number, cal: Calendar): string | undefined {
+  if (typeof cal === 'string') return undefined
+  if (cal.custom?.length) {
+    const { once, yearly } = lookupFor(cal.custom)
+    const iso = fromDay(day)
+    const name = once.get(iso) ?? yearly.get(iso.slice(5))
+    if (name !== undefined) return name || 'Day off'
+  }
+  return cal.usHolidays ? usHolidayOn(day)?.name : undefined
+}
+
+/** Holidays from `start` to `end`, both included, in date order. */
+export function holidaysBetween(start: number, end: number, cal: Calendar): { day: number; name: string }[] {
+  if (typeof cal === 'string') return []
+  const out: { day: number; name: string }[] = []
+  for (let d = start; d <= end; d++) {
+    const name = holidayName(d, cal)
+    if (name) out.push({ day: d, name })
+  }
+  return out
 }
 
 export function isWorkday(day: number, week: Calendar): boolean {
@@ -26,7 +77,7 @@ export function isWorkday(day: number, week: Calendar): boolean {
     const wd = weekday(day)
     if (wd === 0 || wd === 6) return false
   }
-  return !(hasHolidays(week) && usHolidayOn(day))
+  return holidayName(day, week) === undefined
 }
 
 /** The day itself if it's a working day, otherwise the next one. */

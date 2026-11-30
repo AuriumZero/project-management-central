@@ -1,4 +1,4 @@
-import type { WorkWeek } from './calendar'
+import type { CustomHoliday, WorkWeek } from './calendar'
 
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
@@ -101,6 +101,8 @@ export interface Project {
   workWeek: WorkWeek
   /** Whether US federal holidays (on their observed dates) are non-working days. Off when absent. */
   usHolidays?: boolean
+  /** The user's own days off, counted whether or not US holidays are on. */
+  customHolidays?: CustomHoliday[]
 }
 
 export interface AppState {
