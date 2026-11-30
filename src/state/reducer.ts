@@ -1,6 +1,7 @@
 import { fromDay, toDay } from '../lib/dates'
 import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
 import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
+import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import type { AppState, Dependency, Project, Risk, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
@@ -37,6 +38,10 @@ export type Action =
   | { type: 'saveTicket'; ticket: Ticket }
   | { type: 'setTicketStatus'; id: string; status: Status }
   | { type: 'deleteTicket'; id: string }
+  /** Marks every open ticket on a task (and its subtasks) done. */
+  | { type: 'closeTaskTickets'; taskId: string }
+  | { type: 'setBaseline'; saved: string }
+  | { type: 'clearBaseline' }
   | { type: 'replaceAll'; state: AppState }
   /** Adds tasks and risks read from a spreadsheet to the end of the current project. */
   | { type: 'importItems'; tasks: Task[]; risks: Risk[] }
@@ -62,6 +67,23 @@ function withTasks(state: AppState, fn: (tasks: Task[], week: Calendar) => Task[
     const tasks = fn(p.tasks, cal)
     return tasks === p.tasks ? p : { ...p, tasks: schedule(tasks, cal) }
   })
+}
+
+/**
+ * Tickets drive the progress of the lowest-level task they belong to: the
+ * share of its tickets that are done. Parents roll up from their subtasks.
+ */
+function syncProgress(p: Project, taskIds: (string | undefined)[]): Project {
+  let tasks = p.tasks
+  for (const id of new Set(taskIds)) {
+    if (!id || childrenOf(tasks, id).length) continue
+    const linked = p.tickets.filter((t) => t.taskId === id)
+    const task = tasks.find((t) => t.id === id)
+    if (!linked.length || !task) continue
+    const progress = Math.round((linked.filter((t) => t.status === 'done').length * 100) / linked.length)
+    if (progress !== task.progress) tasks = tasks.map((t) => (t.id === id ? { ...t, progress } : t))
+  }
+  return tasks === p.tasks ? p : { ...p, tasks: schedule(tasks, calendarOf(p)) }
 }
 
 /** Re-schedules a project's tasks on its (changed) calendar. */
@@ -315,21 +337,44 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'saveTicket':
       return withCurrent(state, (p) => {
-        if (p.tickets.some((t) => t.id === action.ticket.id)) {
-          return { ...p, tickets: p.tickets.map((t) => (t.id === action.ticket.id ? action.ticket : t)) }
+        const old = p.tickets.find((t) => t.id === action.ticket.id)
+        if (old) {
+          const tickets = p.tickets.map((t) => (t.id === action.ticket.id ? action.ticket : t))
+          return syncProgress({ ...p, tickets }, [old.taskId, action.ticket.taskId])
         }
         const seq = p.seq + 1
-        return { ...p, seq, tickets: [...p.tickets, { ...action.ticket, num: seq }] }
+        return syncProgress({ ...p, seq, tickets: [...p.tickets, { ...action.ticket, num: seq }] }, [action.ticket.taskId])
       })
 
     case 'setTicketStatus':
-      return withCurrent(state, (p) => ({
+      return withCurrent(state, (p) => syncProgress({
         ...p,
         tickets: p.tickets.map((t) => (t.id === action.id ? { ...t, status: action.status } : t)),
-      }))
+      }, [p.tickets.find((t) => t.id === action.id)?.taskId]))
 
     case 'deleteTicket':
-      return withCurrent(state, (p) => ({ ...p, tickets: p.tickets.filter((t) => t.id !== action.id) }))
+      return withCurrent(state, (p) => syncProgress(
+        { ...p, tickets: p.tickets.filter((t) => t.id !== action.id) },
+        [p.tickets.find((t) => t.id === action.id)?.taskId],
+      ))
+
+    case 'closeTaskTickets':
+      return withCurrent(state, (p) => {
+        const ids = new Set([action.taskId, ...childrenOf(p.tasks, action.taskId).map((t) => t.id)])
+        if (!p.tickets.some((t) => ids.has(t.taskId) && t.status !== 'done')) return p
+        const tickets = p.tickets.map((t) => (ids.has(t.taskId) && t.status !== 'done' ? { ...t, status: 'done' as const } : t))
+        return syncProgress({ ...p, tickets }, [...ids])
+      })
+
+    case 'setBaseline':
+      return withCurrent(state, (p) => ({ ...p, baseline: takeBaseline(p.tasks, action.saved) }))
+
+    case 'clearBaseline':
+      return withCurrent(state, (p) => {
+        if (!p.baseline) return p
+        const { baseline: _baseline, ...rest } = p
+        return rest
+      })
 
     case 'replaceAll':
       return action.state

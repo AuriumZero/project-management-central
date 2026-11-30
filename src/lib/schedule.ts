@@ -88,10 +88,10 @@ export const SUMMARY_HEIGHT = 10
  * Computes every position the Gantt chart draws: the visible date range,
  * the scale labels, the bars and the dependency arrows.
  */
-export function ganttLayout(rows: ChartRow[], zoom: Zoom, todayDay: number, minWidth = 1100): GanttLayout {
+export function ganttLayout(rows: ChartRow[], zoom: Zoom, todayDay: number, minWidth = 1100, extraDays: number[] = []): GanttLayout {
   const dayWidth = DAY_WIDTH[zoom]
-  const min = Math.min(todayDay, ...rows.map((t) => toDay(t.start))) - 3
-  let max = Math.max(todayDay, ...rows.map((t) => toDay(t.end))) + 14
+  const min = Math.min(todayDay, ...extraDays, ...rows.map((t) => toDay(t.start))) - 3
+  let max = Math.max(todayDay, ...extraDays, ...rows.map((t) => toDay(t.end))) + 14
   const minDays = Math.ceil(minWidth / dayWidth)
   if (max - min + 1 < minDays) max = min + minDays - 1
   const X = (day: number) => (day - min) * dayWidth

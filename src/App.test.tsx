@@ -214,6 +214,45 @@ describe('App', () => {
     expect(saved.projects[0]).toMatchObject({ usHolidays: true, customHolidays: [{ name: 'Christmas Eve', date: '2026-12-24', yearly: true }] })
   })
 
+  it('highlights the critical path', async () => {
+    const user = renderApp()
+    const bar = (name: string) => screen.getAllByTitle(new RegExp(`^${name}`)).find((el) => el.classList.contains('bar'))!
+    expect(bar('Wireframes')).not.toHaveClass('crit')
+    await user.click(screen.getByRole('button', { name: 'Critical path' }))
+    expect(screen.getByRole('button', { name: 'Critical path' })).toHaveAttribute('aria-pressed', 'true')
+    // Wireframes → Visual design → Design review → Front end → QA → Launch drives the finish.
+    for (const name of ['Wireframes', 'Visual design', 'Design review', 'Front end', 'QA & fixes', 'Launch']) expect(bar(name)).toHaveClass('crit')
+    expect(bar('Content migration')).not.toHaveClass('crit')
+    expect(bar('Content migration')).toHaveAttribute('title', expect.stringMatching(/working days? of slack$/))
+    expect(localStorage.getItem('pmc.ui.critical')).toBe('1')
+  })
+
+  it('shows the sample baseline and how far tasks slipped, and can update it', async () => {
+    const user = renderApp()
+    expect(screen.getByText(/^Design review .* · 2d late$/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Baseline' }))
+    const dialog = screen.getByRole('dialog', { name: 'Baseline' })
+    expect(within(dialog).getByText(/2d late/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Update to today’s plan' }))
+    expect(screen.queryByText(/2d late/)).not.toBeInTheDocument()
+  })
+
+  it('offers to close a task\'s open tickets when it is finished', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    const pct = screen.getByLabelText('Percent complete for Wireframes')
+    await user.clear(pct)
+    await user.type(pct, '100{Enter}')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Wireframes is done. 2 tickets are still open.')
+    await user.click(within(status).getByRole('button', { name: 'Close 2 tickets' }))
+    await user.click(screen.getByRole('tab', { name: 'Tickets' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    const wireframes = saved.projects[0].tasks.find((t: { name: string }) => t.name === 'Wireframes')
+    expect(saved.projects[0].tickets.filter((t: { taskId: string }) => t.taskId === wireframes.id).map((t: { status: string }) => t.status)).toEqual(['done', 'done'])
+  })
+
   it('refuses an edit that ends before it starts', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('button', { name: 'Edit Wireframes' }))

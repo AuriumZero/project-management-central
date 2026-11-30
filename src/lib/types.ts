@@ -84,6 +84,14 @@ export interface Risk {
   notes: string
 }
 
+/** The plan as it was when you saved a baseline, to measure slippage against. */
+export interface Baseline {
+  /** The day it was saved. */
+  saved: ISODate
+  /** Each task's dates at the time, by task id. Tasks added since have none. */
+  tasks: Record<string, { start: ISODate; end: ISODate }>
+}
+
 export interface Project {
   id: string
   name: string
@@ -103,6 +111,7 @@ export interface Project {
   usHolidays?: boolean
   /** The user's own days off, counted whether or not US holidays are on. */
   customHolidays?: CustomHoliday[]
+  baseline?: Baseline
 }
 
 export interface AppState {

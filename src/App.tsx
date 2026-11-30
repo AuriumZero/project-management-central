@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { BackupDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { BackupDialog, BaselineDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
@@ -22,6 +22,7 @@ type Dialog =
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
   | { kind: 'backup' }
   | { kind: 'holidays' }
+  | { kind: 'baseline' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
@@ -44,13 +45,45 @@ function initialDetails(): boolean {
   return typeof window === 'undefined' || window.innerWidth >= 1200
 }
 
+/** An on/off view preference kept in this browser. */
+function usePref(key: string, fallback: boolean): [boolean, (update: (v: boolean) => boolean) => void] {
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key)
+      if (saved) return saved === '1'
+    } catch { /* storage blocked */ }
+    return fallback
+  })
+  useEffect(() => {
+    try { localStorage.setItem(key, value ? '1' : '0') } catch { /* not critical */ }
+  }, [key, value])
+  return [value, setValue]
+}
+
+interface ToastState { message: string; action?: { label: string; run: () => void } }
+
+/** Tasks that just reached 100% while some of their tickets (or their subtasks' tickets) are still open. */
+function newlyFinished(before: Project | undefined, after: Project | undefined): { task: Task; open: number }[] {
+  if (!before || !after || before.id !== after.id || before.tasks === after.tasks) return []
+  const was = new Map(before.tasks.map((t) => [t.id, t.progress]))
+  return after.tasks
+    .filter((t) => t.progress >= 100 && (was.get(t.id) ?? 100) < 100)
+    .map((task) => {
+      const ids = new Set([task.id, ...after.tasks.filter((c) => c.parentId === task.id).map((c) => c.id)])
+      return { task, open: after.tickets.filter((k) => ids.has(k.taskId) && k.status !== 'done').length }
+    })
+    .filter((x) => x.open > 0)
+}
+
 export default function App({ initialState }: { initialState?: AppState }) {
   const [history, dispatch] = useReducer(historyReducer, initialState, (init) => initHistory(init ?? loadState() ?? seedState()))
   const state = history.present
   const [details, setDetails] = useState(initialDetails)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [filters, setFilters] = useState<TicketFilters>({ query: '', type: '' })
-  const [toastMsg, setToastMsg] = useState('')
+  const [toastMsg, setToastMsg] = useState<ToastState | null>(null)
+  const [critical, setCritical] = usePref('pmc.ui.critical', false)
+  const [showBaseline, setShowBaseline] = usePref('pmc.ui.baseline', true)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -58,12 +91,12 @@ export default function App({ initialState }: { initialState?: AppState }) {
   const warnedStorage = useRef(false)
   const project = currentProject(state)
 
-  const toast = useCallback((message: string) => setToastMsg(message), [])
+  const toast = useCallback((message: string, action?: ToastState['action']) => setToastMsg({ message, action }), [])
   const closeDialog = useCallback(() => setDialog(null), [])
 
   useEffect(() => {
     if (!toastMsg) return
-    const id = setTimeout(() => setToastMsg(''), 3200)
+    const id = setTimeout(() => setToastMsg(null), toastMsg.action ? 8000 : 3200)
     return () => clearTimeout(id)
   }, [toastMsg])
 
@@ -73,6 +106,19 @@ export default function App({ initialState }: { initialState?: AppState }) {
       toast('This browser is not saving changes. Back up your data before closing.')
     }
   }, [state, toast])
+
+  // Finishing a task offers to close the tickets still open on it.
+  const previous = useRef(project)
+  useEffect(() => {
+    const done = newlyFinished(previous.current, project)
+    previous.current = project
+    if (done.length !== 1) return
+    const [{ task, open }] = done
+    toast(`${task.name || 'Task'} is done. ${open} ticket${open === 1 ? ' is' : 's are'} still open.`, {
+      label: open === 1 ? 'Close it' : `Close ${open} tickets`,
+      run: () => { dispatch({ type: 'closeTaskTickets', taskId: task.id }); setToastMsg(null) },
+    })
+  }, [project, toast])
 
   useEffect(() => {
     try { localStorage.setItem(DETAILS_KEY, details ? '1' : '0') } catch { /* not critical */ }
@@ -251,6 +297,19 @@ export default function App({ initialState }: { initialState?: AppState }) {
                         title="Choose holidays that count as days off: US federal holidays and your own"
                       >Holidays{holidayLabel(project)}</button>
                     </div>
+                    <div className="seg" role="group" aria-label="Schedule insights">
+                      <button
+                        aria-pressed={critical}
+                        onClick={() => setCritical((v) => !v)}
+                        title="Highlight the tasks that set the finish date: if any of them slips, the project finishes later"
+                      >Critical path</button>
+                      <button
+                        aria-pressed={!!project.baseline && showBaseline}
+                        aria-haspopup="dialog"
+                        onClick={() => setDialog({ kind: 'baseline' })}
+                        title="Save the plan as it is now, then see how far tasks slip from it"
+                      >Baseline</button>
+                    </div>
                     <div className="seg" role="group" aria-label="History">
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -283,6 +342,8 @@ export default function App({ initialState }: { initialState?: AppState }) {
                 onEditTask={(task) => setDialog({ kind: 'task', task })}
                 toast={toast}
                 details={details}
+                critical={critical}
+                showBaseline={showBaseline}
               />
             )}
           </>
@@ -292,11 +353,17 @@ export default function App({ initialState }: { initialState?: AppState }) {
       {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} />}
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
+      {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       {dialog?.kind === 'backup' && <BackupDialog state={state} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}
       {dialog?.kind === 'restore' && <RestoreDialog {...dialogProps} data={dialog.data} />}
-      {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      {toastMsg && (
+        <div className="toast" role="status">
+          {toastMsg.message}
+          {toastMsg.action && <button className="toast-act" onClick={toastMsg.action.run}>{toastMsg.action.label}</button>}
+        </div>
+      )}
     </div>
   )
 }

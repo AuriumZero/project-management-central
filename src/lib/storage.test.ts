@@ -57,6 +57,13 @@ describe('parseBackup', () => {
     expect(old.projects[0].tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-27' })
   })
 
+  it('keeps a baseline, dropping entries with bad dates', () => {
+    const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [],
+      baseline: { saved: '2026-10-01', tasks: { a: { start: '2026-10-05', end: '2026-10-09' }, b: { start: 'x', end: 'y' } } } }] }))
+    if (typeof parsed === 'string') throw new Error(parsed)
+    expect(parsed.projects[0].baseline).toEqual({ saved: '2026-10-01', tasks: { a: { start: '2026-10-05', end: '2026-10-09' } } })
+  })
+
   it('keeps custom days off and drops ones without a valid date', () => {
     const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [], customHolidays: [
       { id: 'a', name: 'Christmas Eve', date: '2026-12-24', yearly: true }, { name: 'Broken', date: 'soon' }, 'junk',

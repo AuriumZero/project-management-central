@@ -1,9 +1,10 @@
-import { calendarOf } from './calendar'
+import { takeBaseline } from './baseline'
+import { addWorkdays, calendarOf } from './calendar'
 import type { CustomHoliday } from './calendar'
-import { fromDay, isValidDate, today } from './dates'
+import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
-import type { AppState, Dependency, Project, Risk, Task, Ticket } from './types'
+import type { AppState, Baseline, Dependency, Project, Risk, Task, Ticket } from './types'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
 export const STORAGE_KEY = 'pmc.v1'
@@ -34,6 +35,10 @@ export function seedState(todayDay = today()): AppState {
     t('qa', 'QA & fixes', 25, 30, 0, { parentId: id.build, assignee: 'Sam', deps: [fs('frontend'), fs('content')] }),
     t('launch', 'Launch', 31, 31, 0, { milestone: true, deps: [fs('build')] }),
   ], 'weekdays')
+  // The plan as first agreed: design ran two days long, and everything after slipped with it.
+  const slipped = new Set(['visual', 'review', 'design', 'build', 'frontend', 'content', 'qa', 'launch'].map((k) => id[k]))
+  const back = (d: string) => fromDay(addWorkdays(toDay(d), -2, 'weekdays'))
+  const baseline = takeBaseline(tasks.map((x) => (slipped.has(x.id) ? { ...x, start: back(x.start), end: back(x.end) } : x)), D(-14))
   const ticket = (num: number, title: string, status: Ticket['status'], priority: Ticket['priority'], type: Ticket['type'], taskId: string, due?: number, description = ''): Ticket =>
     ({ id: makeId(), num, title, status, priority, type, taskId, due: due == null ? '' : D(due), description, created: D(-14) })
   const tickets: Ticket[] = [
@@ -58,7 +63,7 @@ export function seedState(todayDay = today()): AppState {
     projects: [{
       id: 'p1', name: 'Website relaunch (example)', key: 'WEB',
       description: 'Sample project to show how plans, the Gantt chart and tickets fit together. Edit it or delete it.',
-      tasks, tickets, risks, seq: 7, view: 'gantt', zoom: 'day', workWeek: 'weekdays',
+      tasks, tickets, risks, seq: 7, view: 'gantt', zoom: 'day', workWeek: 'weekdays', baseline,
     }],
   }
 }
@@ -120,6 +125,7 @@ export function parseBackup(text: string): AppState | string {
       .filter((h) => isValidDate(h.date))
       .map((h) => ({ id: str(h.id, makeId()), name: str(h.name), date: h.date as string, yearly: Boolean(h.yearly) }))
     const cal = calendarOf({ workWeek, usHolidays, customHolidays })
+    const baseline = parseBaseline(p.baseline)
     const tasks: Task[] = (Array.isArray(p.tasks) ? p.tasks : []).filter(isObj)
       .filter((t) => isValidDate(t.start) && isValidDate(t.end))
       .map((t) => ({
@@ -174,6 +180,7 @@ export function parseBackup(text: string): AppState | string {
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
       ...(customHolidays.length ? { customHolidays } : {}),
+      ...(baseline ? { baseline } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
@@ -189,4 +196,14 @@ function parseDependency(value: unknown): Dependency | null {
     type: oneOf(LINK_TYPES.map(([t]) => t), value.type, 'FS'),
     lag: Number.isFinite(Number(value.lag)) ? Math.round(Number(value.lag)) : 0,
   }
+}
+
+/** A saved baseline, keeping only entries with valid dates. */
+function parseBaseline(value: unknown): Baseline | undefined {
+  if (!isObj(value) || !isValidDate(value.saved) || !isObj(value.tasks)) return undefined
+  const tasks: Baseline['tasks'] = {}
+  for (const [id, d] of Object.entries(value.tasks)) {
+    if (isObj(d) && isValidDate(d.start) && isValidDate(d.end)) tasks[id] = { start: d.start, end: d.end }
+  }
+  return { saved: value.saved, tasks }
 }
