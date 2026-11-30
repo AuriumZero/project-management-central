@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { BackupDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { BackupDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
@@ -11,7 +11,7 @@ import { formatDay } from './lib/dates'
 import { projectStats } from './lib/schedule'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
-import type { AppState, Status, Task, Ticket, TicketType } from './lib/types'
+import type { AppState, Project, Status, Task, Ticket, TicketType } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { currentProject } from './state/reducer'
@@ -21,10 +21,19 @@ type Dialog =
   | { kind: 'task'; task?: Task }
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
   | { kind: 'backup' }
+  | { kind: 'holidays' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
+
+const holidayCount = (p: Project) => (p.usHolidays ? 1 : 0) + (p.customHolidays?.length ?? 0)
+/** e.g. ` · US + 2` on the toolbar button, empty when no holidays are on. */
+function holidayLabel(p: Project): string {
+  const n = p.customHolidays?.length ?? 0
+  const parts = [p.usHolidays && 'US', n && String(n)].filter(Boolean)
+  return parts.length ? ` · ${parts.join(' + ')}` : ''
+}
 
 const DETAILS_KEY = 'pmc.ui.details'
 function initialDetails(): boolean {
@@ -236,10 +245,11 @@ export default function App({ initialState }: { initialState?: AppState }) {
                     </select>
                     <div className="seg">
                       <button
-                        aria-pressed={!!project.usHolidays}
-                        onClick={() => dispatch({ type: 'setUsHolidays', on: !project.usHolidays })}
-                        title="When on, US federal holidays (on their observed dates) are days off and don't count toward durations"
-                      >Skip US holidays</button>
+                        aria-pressed={holidayCount(project) > 0}
+                        aria-haspopup="dialog"
+                        onClick={() => setDialog({ kind: 'holidays' })}
+                        title="Choose holidays that count as days off: US federal holidays and your own"
+                      >Holidays{holidayLabel(project)}</button>
                     </div>
                     <div className="seg" role="group" aria-label="History">
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
@@ -282,6 +292,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
       {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} />}
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
+      {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       {dialog?.kind === 'backup' && <BackupDialog state={state} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}
       {dialog?.kind === 'restore' && <RestoreDialog {...dialogProps} data={dialog.data} />}

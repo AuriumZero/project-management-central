@@ -1,9 +1,8 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, CSSProperties, Dispatch, InputHTMLAttributes, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
-import { calendarOf, workdaysBetween } from '../lib/calendar'
+import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
 import type { Calendar } from '../lib/calendar'
-import { usHolidaysBetween } from '../lib/holidays'
 import { dropsLinks, duration, formatPredecessors, outline, parsePredecessors, projectSummary } from '../lib/plan'
 import type { OutlineRow } from '../lib/plan'
 import { parseClipboard, parseDateText, parsePercent } from '../lib/paste'
@@ -126,11 +125,10 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
   ], [summary, visible])
   const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay), [chartRows, zoom, todayDay])
   const cal = calendarOf(project)
-  /** Observed US holidays in view, shaded as days off when the project skips them. */
-  const holidays = useMemo(() => {
-    if (!project.usHolidays) return []
-    return usHolidaysBetween(layout.min, layout.max).map((h) => ({ x: (h.observed - layout.min) * layout.dayWidth, name: h.name }))
-  }, [project.usHolidays, layout.min, layout.max, layout.dayWidth])
+  /** Holidays in view (US and custom), shaded as days off. */
+  const holidays = useMemo(
+    () => holidaysBetween(layout.min, layout.max, cal).map((h) => ({ x: (h.day - layout.min) * layout.dayWidth, name: h.name })),
+    [project.workWeek, project.usHolidays, project.customHolidays, layout.min, layout.max, layout.dayWidth])
   const holidayAt = useMemo(() => new Map(holidays.map((h) => [h.x, h.name])), [holidays])
 
   const scroller = useRef<HTMLDivElement>(null)

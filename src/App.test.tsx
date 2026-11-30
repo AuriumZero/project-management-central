@@ -196,6 +196,24 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('pmc.ui.riskColumns')!)).toEqual({ 'r-name': 392 })
   })
 
+  it('sets holidays per project: US federal ones and custom days', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('button', { name: /^Holidays/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Holidays' })
+    await user.click(within(dialog).getByRole('checkbox', { name: /US federal holidays/ }))
+    expect(within(dialog).getByText('Thanksgiving Day')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '+ Add day off' }))
+    await user.type(within(dialog).getByLabelText('Holiday name'), 'Christmas Eve')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByText('Pick a date for each day off, or remove it.')).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText('Date'), { target: { value: '2026-12-24' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Holidays · US + 1' })).toHaveAttribute('aria-pressed', 'true')
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.projects[0]).toMatchObject({ usHolidays: true, customHolidays: [{ name: 'Christmas Eve', date: '2026-12-24', yearly: true }] })
+  })
+
   it('refuses an edit that ends before it starts', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('button', { name: 'Edit Wireframes' }))

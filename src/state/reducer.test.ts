@@ -141,13 +141,13 @@ describe('reducer', () => {
 
   describe('with US holidays skipped', () => {
     // Thanksgiving 2026 is Thursday, November 26.
-    const holidays = () => reducer(reducer(empty(), { type: 'setWorkWeek', workWeek: 'weekdays' }), { type: 'setUsHolidays', on: true })
+    const holidays = () => reducer(reducer(empty(), { type: 'setWorkWeek', workWeek: 'weekdays' }), { type: 'setHolidays', usHolidays: true })
 
     it('stretches a task over a holiday and shrinks back when turned off', () => {
       let s = reducer(holidays(), { type: 'saveTask', task: task('a', { start: '2026-11-25', end: '2026-11-25' }) })
       s = reducer(s, { type: 'updateTask', id: 'a', patch: { days: 2 } })
       expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-27' })
-      s = reducer(s, { type: 'setUsHolidays', on: false })
+      s = reducer(s, { type: 'setHolidays', usHolidays: false })
       expect(currentProject(s)!.usHolidays).toBe(false)
       expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-26' })
     })
@@ -156,6 +156,23 @@ describe('reducer', () => {
       let s = reducer(holidays(), { type: 'saveTask', task: task('a', { start: '2026-11-25', end: '2026-11-25' }) })
       s = reducer(s, { type: 'saveTask', task: task('b', { start: '2026-11-25', end: '2026-11-25', deps: [{ id: 'a', type: 'FS', lag: 0 }] }) })
       expect(currentProject(s)!.tasks[1]).toMatchObject({ start: '2026-11-27', end: '2026-11-27' })
+    })
+
+    it('adds custom days off on top, once or every year', () => {
+      // Christmas Eve 2026 is a Thursday; Christmas Day (Friday) is a federal holiday.
+      let s = reducer(holidays(), { type: 'saveTask', task: task('a', { start: '2026-12-23', end: '2026-12-23' }) })
+      s = reducer(s, { type: 'updateTask', id: 'a', patch: { days: 2 } })
+      expect(currentProject(s)!.tasks[0]).toMatchObject({ end: '2026-12-24' })
+      s = reducer(s, { type: 'setHolidays', customHolidays: [{ id: 'x', name: 'Christmas Eve', date: '2020-12-24', yearly: true }] })
+      expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-12-23', end: '2026-12-28' })
+      // Custom days still count with the federal holidays off.
+      s = reducer(s, { type: 'setHolidays', usHolidays: false })
+      expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-12-23', end: '2026-12-25' })
+    })
+
+    it('ignores a save that changes nothing', () => {
+      const s = holidays()
+      expect(reducer(s, { type: 'setHolidays', usHolidays: true, customHolidays: [] })).toBe(s)
     })
 
     it('starts off for new projects', () => {

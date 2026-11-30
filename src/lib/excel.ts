@@ -66,6 +66,13 @@ const SUFFIX: Record<Column, string> = { text: '', date: 'Date', num: 'Num', pct
 const styleFor = (kind: Kind, what: Column): StyleName =>
   kind === 'sub' ? (what === 'text' ? 'plain' : what) : (`${kind}${SUFFIX[what]}` as StyleName)
 
+/** Says which holidays the chart leaves out, if any. */
+function holidayNote(project: Project): string {
+  const n = project.customHolidays?.length ?? 0
+  const parts = [project.usHolidays && 'US holidays', n && `${n} custom day${n === 1 ? '' : 's'}`].filter(Boolean)
+  return parts.length ? ` · ${parts.join(' and ')} off` : ''
+}
+
 /** The rows both sheets list: the project (row 0), then every task in outline order. */
 function planRows(project: Project) {
   const { tasks } = project
@@ -130,7 +137,7 @@ function ganttSheet(project: Project, todayDay: number): Sheet {
   const grid: (Cell | null)[][] = []
   const put = (r: number, c: number, v: Cell | null) => { (grid[r] ??= [])[c] = v }
   put(0, 0, cell(project.name, 'title'))
-  put(1, 0, cell(`Gantt chart · ${project.workWeek === 'weekdays' ? 'Mon–Fri working days' : '7-day weeks'}${project.usHolidays ? ' · US holidays off' : ''} · exported ${formatDay(todayDay, { month: 'short', day: 'numeric', year: 'numeric' })}`, 'subtitle'))
+  put(1, 0, cell(`Gantt chart · ${project.workWeek === 'weekdays' ? 'Mon–Fri working days' : '7-day weeks'}${holidayNote(project)} · exported ${formatDay(todayDay, { month: 'short', day: 'numeric', year: 'numeric' })}`, 'subtitle'))
   LEFT.forEach((h, c) => put(TOP - 1, c, cell(h, c === 1 ? 'head' : 'headCenter')))
   if (!rows.length) {
     sheet.rows = grid

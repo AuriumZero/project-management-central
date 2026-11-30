@@ -1,4 +1,5 @@
 import { calendarOf } from './calendar'
+import type { CustomHoliday } from './calendar'
 import { fromDay, isValidDate, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
@@ -115,7 +116,10 @@ export function parseBackup(text: string): AppState | string {
     const workWeek = p.workWeek === 'all' ? 'all' : 'weekdays'
     // Off for projects saved before the setting existed, so their dates don't move.
     const usHolidays = p.usHolidays === true
-    const cal = calendarOf({ workWeek, usHolidays })
+    const customHolidays: CustomHoliday[] = (Array.isArray(p.customHolidays) ? p.customHolidays : []).filter(isObj)
+      .filter((h) => isValidDate(h.date))
+      .map((h) => ({ id: str(h.id, makeId()), name: str(h.name), date: h.date as string, yearly: Boolean(h.yearly) }))
+    const cal = calendarOf({ workWeek, usHolidays, customHolidays })
     const tasks: Task[] = (Array.isArray(p.tasks) ? p.tasks : []).filter(isObj)
       .filter((t) => isValidDate(t.start) && isValidDate(t.end))
       .map((t) => ({
@@ -169,6 +173,7 @@ export function parseBackup(text: string): AppState | string {
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
+      ...(customHolidays.length ? { customHolidays } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id

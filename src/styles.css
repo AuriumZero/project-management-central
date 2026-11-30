@@ -91,6 +91,15 @@ h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; lette
 .g-wkend { position: absolute; top: 0; bottom: 0; background: var(--weekend) }
 .g-holiday { position: absolute; top: 0; bottom: 0; background: var(--holiday) }
 .g-day.hol { color: var(--today) }
+.hol-us { display: flex; gap: 10px; align-items: flex-start; cursor: pointer }
+.hol-us input { margin-top: 3px }
+.hol-us > span { display: flex; flex-direction: column; gap: 2px }
+.hol-list summary { cursor: pointer; font-size: 13px; color: var(--muted) }
+.hol-list ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; columns: 2; column-gap: 20px }
+.hol-list li .mono { color: var(--muted); font-size: 12px }
+.hol-row { display: grid; grid-template-columns: 1fr 150px auto auto; gap: 8px; align-items: center; margin-bottom: 8px }
+.hol-yearly { display: flex; gap: 6px; align-items: center; font-size: 13px; white-space: nowrap }
+@media (max-width: 560px) { .hol-row { grid-template-columns: 1fr 1fr } .hol-list ul { columns: 1 } }
 .g-rowline { position: absolute; left: 0; right: 0; height: 1px; background: var(--sunk) }
 .g-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--today); z-index: 2 }
 .g-today-tag { position: absolute; top: 2px; transform: translateX(-50%); font: 600 9.5px var(--f-mono); color: var(--surface); background: var(--today); padding: 1px 4px; border-radius: 3px; letter-spacing: .04em }
