@@ -253,6 +253,11 @@ describe('App', () => {
     expect(saved.projects[0].tickets.filter((t: { taskId: string }) => t.taskId === wireframes.id).map((t: { status: string }) => t.status)).toEqual(['done', 'done'])
   })
 
+  it('links to the offline copy next to the app', () => {
+    renderApp()
+    expect(screen.getByRole('link', { name: 'Download offline copy' })).toHaveAttribute('href', expect.stringMatching(/\/project-management-central-offline\.html$/))
+  })
+
   it('refuses an edit that ends before it starts', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('button', { name: 'Edit Wireframes' }))
