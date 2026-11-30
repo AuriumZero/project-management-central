@@ -4,7 +4,7 @@
 // exported from here imports back unchanged.
 
 import { addWorkdays, nextWorkday } from './calendar'
-import type { WorkWeek } from './calendar'
+import type { Calendar } from './calendar'
 import { fromDay, toDay, today } from './dates'
 import { parseDateText, parsePercent } from './paste'
 import { keepManualStarts, parsePredecessors } from './plan'
@@ -100,7 +100,7 @@ export interface ImportResult {
  * neither case) and reads them. Tasks with predecessors keep their dates from
  * the file as "start no earlier than", so the import doesn't move anything.
  */
-export function readPlan(sheets: SheetData[], week: WorkWeek, todayDay = today()): ImportResult {
+export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()): ImportResult {
   const result: ImportResult = { tasks: [], risks: [], taskColumns: [], riskColumns: [], warnings: [] }
 
   // Risks: a sheet with a name and an impact or likelihood column.
@@ -140,7 +140,7 @@ function dayOf(cell: SheetCell | undefined): number | null {
 }
 
 /** `5`, `5d`, `5 days`, `2w` or `2 weeks` in working days. */
-function daysOf(cell: SheetCell | undefined, week: WorkWeek): number | null {
+function daysOf(cell: SheetCell | undefined, week: Calendar): number | null {
   if (!cell) return null
   const m = /^(\d+(?:\.\d+)?)\s*(d|days?|edays?|w|wks?|weeks?)?\??$/i.exec(cell.text.trim())
   if (!m) return null
@@ -156,7 +156,7 @@ function percentOf(cell: SheetCell | undefined): number | null {
 
 const yes = (cell: SheetCell | undefined) => !!cell && /^(y|yes|true|x|1|✓|◆)$/i.test(cell.text)
 
-function readTasks(sheet: SheetData, header: Header<TaskField>, week: WorkWeek, todayDay: number, result: ImportResult): void {
+function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, todayDay: number, result: ImportResult): void {
   const at = (cells: (SheetCell | undefined)[], field: TaskField) => {
     const col = header.cols.get(field)
     return col === undefined ? undefined : cells[col]

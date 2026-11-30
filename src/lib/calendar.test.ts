@@ -42,3 +42,30 @@ describe('calendar', () => {
     expect(workdayOffset(mon, fri, 'weekdays')).toBe(-1)
   })
 })
+
+describe('calendar with US holidays', () => {
+  const cal = { week: 'weekdays', usHolidays: true } as const
+  // Thanksgiving 2026 is Thursday, November 26.
+  const wed = toDay('2026-11-25')
+
+  it('treats an observed holiday as a day off', () => {
+    expect(isWorkday(wed + 1, cal)).toBe(false)
+    expect(isWorkday(wed + 1, 'weekdays')).toBe(true)
+    expect(isWorkday(toDay('2026-07-03'), cal)).toBe(false) // Independence Day observed
+    expect(isWorkday(toDay('2026-07-04'), { week: 'all', usHolidays: true })).toBe(true)
+  })
+
+  it('skips holidays when counting and adding working days', () => {
+    expect(addWorkdays(wed, 1, cal)).toBe(wed + 2)
+    expect(addWorkdays(wed + 2, -1, cal)).toBe(wed)
+    expect(workdaysBetween(wed, wed + 5, cal)).toBe(3) // Wed, Fri, Mon
+    expect(workdaysBetween(wed, wed + 5, 'weekdays')).toBe(4)
+    expect(workdayOffset(wed, wed + 2, cal)).toBe(1)
+    expect(nextWorkday(wed + 1, cal)).toBe(wed + 2)
+  })
+
+  it('leaves dates alone when holidays are off', () => {
+    const off = { week: 'weekdays', usHolidays: false } as const
+    expect(addWorkdays(wed, 1, off)).toBe(wed + 1)
+  })
+})

@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, CSSProperties, Dispatch, InputHTMLAttributes, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
-import { workdaysBetween } from '../lib/calendar'
-import type { WorkWeek } from '../lib/calendar'
+import { calendarOf, workdaysBetween } from '../lib/calendar'
+import type { Calendar } from '../lib/calendar'
+import { usHolidaysBetween } from '../lib/holidays'
 import { dropsLinks, duration, formatPredecessors, outline, parsePredecessors, projectSummary } from '../lib/plan'
 import type { OutlineRow } from '../lib/plan'
 import { parseClipboard, parseDateText, parsePercent } from '../lib/paste'
@@ -124,6 +125,13 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
     ...visible.map((r) => ({ id: r.task.id, start: r.task.start, end: r.task.end, milestone: !!r.task.milestone, summary: r.hasChildren, deps: r.task.deps })),
   ], [summary, visible])
   const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay), [chartRows, zoom, todayDay])
+  const cal = calendarOf(project)
+  /** Observed US holidays in view, shaded as days off when the project skips them. */
+  const holidays = useMemo(() => {
+    if (!project.usHolidays) return []
+    return usHolidaysBetween(layout.min, layout.max).map((h) => ({ x: (h.observed - layout.min) * layout.dayWidth, name: h.name }))
+  }, [project.usHolidays, layout.min, layout.max, layout.dayWidth])
+  const holidayAt = useMemo(() => new Map(holidays.map((h) => [h.x, h.name])), [holidays])
 
   const scroller = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -446,7 +454,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
   const tip = dragged && drag && (() => {
     const s = toDay(dragged.start) + drag.start
     const e = dragged.milestone ? s : toDay(dragged.end) + (hasKids(dragged.id) ? drag.start : drag.end)
-    return dragged.milestone ? formatDay(s) : `${formatDay(s)} – ${formatDay(e)} · ${workdaysBetween(s, e, project.workWeek)}d`
+    return dragged.milestone ? formatDay(s) : `${formatDay(s)} – ${formatDay(e)} · ${workdaysBetween(s, e, cal)}d`
   })()
 
   const gridStyle = {
@@ -482,7 +490,12 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
           <div className="g-scale" style={{ width: layout.width }}>
             {layout.months.map((m) => <div key={m.x} className="g-mon" style={{ left: m.x }}>{m.label}</div>)}
             {layout.days.map((d) => (
-              <div key={d.x} className={`g-day${d.weekStart ? ' wk' : ''}${d.isToday ? ' now' : ''}`} style={{ left: d.x, width: d.width }}>{d.label}</div>
+              <div
+                key={d.x}
+                className={`g-day${d.weekStart ? ' wk' : ''}${d.isToday ? ' now' : ''}${holidayAt.has(d.x) ? ' hol' : ''}`}
+                style={{ left: d.x, width: d.width }}
+                title={holidayAt.get(d.x)}
+              >{d.label}</div>
             ))}
             {zoom !== 'day' && layout.todayX != null && <div className="g-today-tag" style={{ left: layout.todayX }}>TODAY</div>}
           </div>
@@ -504,7 +517,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
             )}
             {visible.map((row) => (
               <TaskRow
-                week={project.workWeek}
+                week={cal}
                 key={row.task.id}
                 row={row}
                 show={col.show}
@@ -531,6 +544,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
           <div className="g-body" ref={body} style={{ width: layout.width, height: layout.height }}>
             {layout.gridLines.map((x) => <div key={`l${x}`} className="g-line" style={{ left: x }} />)}
             {project.workWeek === 'weekdays' && layout.weekends.map((w) => <div key={`w${w.x}`} className="g-wkend" style={{ left: w.x, width: w.width }} />)}
+            {holidays.map((h) => <div key={`h${h.x}`} className="g-holiday" title={h.name} data-testid="holiday" style={{ left: h.x, width: Math.max(layout.dayWidth, 2) }} />)}
             {chartRows.map((r, i) => <div key={`r${r.id}`} className="g-rowline" style={{ top: (i + 1) * ROW_HEIGHT - 1 }} />)}
             {layout.todayX != null && <div className="g-today" style={{ left: layout.todayX - 1 }} />}
             <svg className="g-svg" width={layout.width} height={layout.height} aria-hidden="true">
@@ -636,7 +650,7 @@ function Cell({ value, onCommit, label, className = '', onKeyDown: extraKeyDown,
 }
 
 interface TaskRowProps {
-  week: WorkWeek
+  week: Calendar
   row: OutlineRow
   show: boolean
   narrow: boolean
@@ -800,7 +814,7 @@ function ProjectRow({ project, summary, show, dispatch }: {
       {show && <>
         <span className="c-start mono ro" role="gridcell">{formatDay(summary.start, { month: 'short', day: 'numeric', year: '2-digit' })}</span>
         <span className="c-finish mono ro" role="gridcell">{formatDay(summary.end, { month: 'short', day: 'numeric', year: '2-digit' })}</span>
-        <span className="c-days mono ro" role="gridcell">{workdaysBetween(summary.start, summary.end, project.workWeek)}</span>
+        <span className="c-days mono ro" role="gridcell">{workdaysBetween(summary.start, summary.end, calendarOf(project))}</span>
         <span className="c-preds" role="gridcell" />
         <span className="c-assignee ro muted" role="gridcell">Whole project</span>
         <span className="c-pct mono ro" role="gridcell">{summary.progress}</span>

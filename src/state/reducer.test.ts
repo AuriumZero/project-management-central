@@ -139,6 +139,30 @@ describe('reducer', () => {
     })
   })
 
+  describe('with US holidays skipped', () => {
+    // Thanksgiving 2026 is Thursday, November 26.
+    const holidays = () => reducer(reducer(empty(), { type: 'setWorkWeek', workWeek: 'weekdays' }), { type: 'setUsHolidays', on: true })
+
+    it('stretches a task over a holiday and shrinks back when turned off', () => {
+      let s = reducer(holidays(), { type: 'saveTask', task: task('a', { start: '2026-11-25', end: '2026-11-25' }) })
+      s = reducer(s, { type: 'updateTask', id: 'a', patch: { days: 2 } })
+      expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-27' })
+      s = reducer(s, { type: 'setUsHolidays', on: false })
+      expect(currentProject(s)!.usHolidays).toBe(false)
+      expect(currentProject(s)!.tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-26' })
+    })
+
+    it('starts a successor after the holiday', () => {
+      let s = reducer(holidays(), { type: 'saveTask', task: task('a', { start: '2026-11-25', end: '2026-11-25' }) })
+      s = reducer(s, { type: 'saveTask', task: task('b', { start: '2026-11-25', end: '2026-11-25', deps: [{ id: 'a', type: 'FS', lag: 0 }] }) })
+      expect(currentProject(s)!.tasks[1]).toMatchObject({ start: '2026-11-27', end: '2026-11-27' })
+    })
+
+    it('starts off for new projects', () => {
+      expect(currentProject(empty())!.usHolidays).toBeFalsy()
+    })
+  })
+
   it('only changes the current project', () => {
     let s = seedState()
     const sample = s.projects[0]

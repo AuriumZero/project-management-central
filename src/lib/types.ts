@@ -99,6 +99,8 @@ export interface Project {
   zoom: Zoom
   /** Whether durations skip weekends (the default) or count every day. */
   workWeek: WorkWeek
+  /** Whether US federal holidays (on their observed dates) are non-working days. Off when absent. */
+  usHolidays?: boolean
 }
 
 export interface AppState {
