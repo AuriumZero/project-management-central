@@ -180,6 +180,55 @@ describe('reducer', () => {
     })
   })
 
+  describe('tickets and tasks', () => {
+    const withTickets = () => {
+      let s = reducer(empty(), { type: 'saveTask', task: task('a') })
+      s = reducer(s, { type: 'saveTicket', ticket: ticket('k1', { taskId: 'a' }) })
+      return reducer(s, { type: 'saveTicket', ticket: ticket('k2', { taskId: 'a' }) })
+    }
+    const progress = (s: AppState) => currentProject(s)!.tasks.find((t) => t.id === 'a')!.progress
+
+    it('sets a task\'s progress from the share of its tickets that are done', () => {
+      let s = withTickets()
+      expect(progress(s)).toBe(0)
+      s = reducer(s, { type: 'setTicketStatus', id: 'k1', status: 'done' })
+      expect(progress(s)).toBe(50)
+      s = reducer(s, { type: 'deleteTicket', id: 'k2' })
+      expect(progress(s)).toBe(100)
+    })
+
+    it('updates both tasks when a ticket moves to another task', () => {
+      let s = reducer(withTickets(), { type: 'saveTask', task: task('b') })
+      s = reducer(s, { type: 'setTicketStatus', id: 'k1', status: 'done' })
+      const k1 = currentProject(s)!.tickets.find((t) => t.id === 'k1')!
+      s = reducer(s, { type: 'saveTicket', ticket: { ...k1, taskId: 'b' } })
+      expect(progress(s)).toBe(0)
+      expect(currentProject(s)!.tasks.find((t) => t.id === 'b')!.progress).toBe(100)
+    })
+
+    it('closes the open tickets on a finished task, including its subtasks\'', () => {
+      let s = reducer(withTickets(), { type: 'saveTask', task: task('c', { parentId: 'a' }) })
+      s = reducer(s, { type: 'saveTicket', ticket: ticket('k3', { taskId: 'c' }) })
+      s = reducer(s, { type: 'closeTaskTickets', taskId: 'a' })
+      expect(currentProject(s)!.tickets.map((t) => t.status)).toEqual(['done', 'done', 'done'])
+      expect(reducer(s, { type: 'closeTaskTickets', taskId: 'a' })).toBe(s)
+    })
+
+    it('leaves progress alone on tasks without tickets', () => {
+      let s = reducer(empty(), { type: 'saveTask', task: task('a', { progress: 40 }) })
+      s = reducer(s, { type: 'saveTicket', ticket: ticket('k1') })
+      expect(progress(s)).toBe(40)
+    })
+  })
+
+  it('saves and clears a baseline', () => {
+    let s = reducer(empty(), { type: 'saveTask', task: task('a') })
+    s = reducer(s, { type: 'setBaseline', saved: '2026-10-01' })
+    expect(currentProject(s)!.baseline).toEqual({ saved: '2026-10-01', tasks: { a: { start: '2026-10-01', end: '2026-10-05' } } })
+    s = reducer(s, { type: 'clearBaseline' })
+    expect(currentProject(s)!).not.toHaveProperty('baseline')
+  })
+
   it('only changes the current project', () => {
     let s = seedState()
     const sample = s.projects[0]

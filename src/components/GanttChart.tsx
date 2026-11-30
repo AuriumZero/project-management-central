@@ -1,7 +1,9 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ClipboardEvent, CSSProperties, Dispatch, InputHTMLAttributes, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
+import { finishVariance, formatVariance } from '../lib/baseline'
 import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
+import { criticalTasks, slack } from '../lib/critical'
 import type { Calendar } from '../lib/calendar'
 import { dropsLinks, duration, formatPredecessors, outline, parsePredecessors, projectSummary } from '../lib/plan'
 import type { OutlineRow } from '../lib/plan'
@@ -26,6 +28,10 @@ interface GanttChartProps {
   toast: (message: string) => void
   /** Show the Start, Finish, Days, Predecessors, Assignee and % columns. */
   details: boolean
+  /** Highlight the critical path. */
+  critical?: boolean
+  /** Draw the saved baseline under each bar, with each task's slip. */
+  showBaseline?: boolean
   ref?: Ref<GanttHandle>
 }
 
@@ -100,7 +106,7 @@ function savedGridWidth(): number | null {
   }
 }
 
-export function GanttChart({ project, dispatch, onEditTask, toast, details, ref }: GanttChartProps) {
+export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, ref }: GanttChartProps) {
   const { tasks, zoom } = project
   const todayDay = today()
   const narrow = useNarrow()
@@ -123,8 +129,28 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
     ...(summary ? [{ id: PROJECT_ROW, start: fromDay(summary.start), end: fromDay(summary.end), milestone: false, summary: true, deps: [] }] : []),
     ...visible.map((r) => ({ id: r.task.id, start: r.task.start, end: r.task.end, milestone: !!r.task.milestone, summary: r.hasChildren, deps: r.task.deps })),
   ], [summary, visible])
-  const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay), [chartRows, zoom, todayDay])
   const cal = calendarOf(project)
+  const base = showBaseline ? project.baseline : undefined
+  const baseDays = useMemo(() => (base ? Object.values(base.tasks).flatMap((d) => [toDay(d.start), toDay(d.end)]) : []), [base])
+  const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay, undefined, baseDays), [chartRows, zoom, todayDay, baseDays])
+  const slackById = useMemo(
+    () => (critical ? slack(tasks, cal) : null),
+    [critical, tasks, project.workWeek, project.usHolidays, project.customHolidays])
+  const criticalIds = useMemo(() => (slackById ? criticalTasks(tasks, cal, slackById) : null), [slackById, tasks])
+  const isCritical = (id: string) => !!criticalIds?.has(id)
+  /** Thin bars at each row's baseline dates; the project row spans the whole baseline. */
+  const baseBars = useMemo(() => {
+    if (!base) return []
+    const all = Object.values(base.tasks)
+    return chartRows.flatMap((r, i) => {
+      const d = r.id === PROJECT_ROW
+        ? all.length ? { start: Math.min(...all.map((x) => toDay(x.start))), end: Math.max(...all.map((x) => toDay(x.end))) } : null
+        : base.tasks[r.id] ? { start: toDay(base.tasks[r.id].start), end: toDay(base.tasks[r.id].end) } : null
+      if (!d) return []
+      const x = (d.start - layout.min) * layout.dayWidth + (r.milestone ? layout.dayWidth / 2 - 4 : 0)
+      return [{ id: r.id, x, y: i * ROW_HEIGHT + ROW_HEIGHT / 2 + 13, width: r.milestone ? 8 : (d.end - d.start + 1) * layout.dayWidth, milestone: r.milestone }]
+    })
+  }, [base, chartRows, layout.min, layout.dayWidth])
   /** Holidays in view (US and custom), shaded as days off. */
   const holidays = useMemo(
     () => holidaysBetween(layout.min, layout.max, cal).map((h) => ({ x: (h.day - layout.min) * layout.dayWidth, name: h.name })),
@@ -550,10 +576,19 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
                 <marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
                   <path d="M0 0 L8 4 L0 8 z" />
                 </marker>
+                <marker id="ahc" className="crit" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 L8 4 L0 8 z" />
+                </marker>
               </defs>
-              {layout.arrows.map((a) => <path key={`${a.from}-${a.to}`} d={a.path} markerEnd="url(#ah)" />)}
+              {layout.arrows.map((a) => {
+                const hot = isCritical(a.from) && isCritical(a.to)
+                return <path key={`${a.from}-${a.to}`} d={a.path} className={hot ? 'crit' : undefined} markerEnd={hot ? 'url(#ahc)' : 'url(#ah)'} />
+              })}
               {link && <line className="link-preview" x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} />}
             </svg>
+            {baseBars.map((b) => (
+              <div key={`b${b.id}`} className={`g-base${b.milestone ? ' ms' : ''}`} data-testid={`base-${b.id}`} style={{ left: b.x, top: b.y, width: b.width }} />
+            ))}
             {layout.bars.map((bar) => {
               if (bar.id === PROJECT_ROW) {
                 return (
@@ -568,13 +603,19 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
               const x = bar.x + (off ? off.start * layout.dayWidth : 0)
               const width = bar.width + (off && bar.kind === 'task' ? (off.end - off.start) * layout.dayWidth : 0)
               const done = t.progress >= 100
-              const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}`
+              const variance = base ? finishVariance(t, base, cal) : null
+              const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}${variance ? ` · ${formatVariance(variance)}` : ''}`
+              const crit = isCritical(t.id)
+              const free = slackById?.get(t.id)
+              const title = !slackById || free === undefined ? t.name
+                : done ? `${t.name}: finished`
+                : `${t.name}: ${crit ? 'critical, no slack' : `${free} working day${free === 1 ? '' : 's'} of slack`}`
               return (
                 <div
                   key={t.id}
-                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}`}
+                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}${crit ? ' crit' : ''}`}
                   style={{ left: x, top: bar.y, width }}
-                  title={t.name}
+                  title={title}
                   data-tid={t.id}
                   data-testid={`bar-${t.id}`}
                   onPointerDown={(e) => startDrag(e, t)}
@@ -586,7 +627,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, ref 
                   </>}
                   {group && <div className="fill" style={{ width: `${t.progress}%` }} />}
                   <div className="link-dot" data-link="1" title="Drag onto another task to link them" />
-                  <span className="lbl">{label}</span>
+                  <span className={`lbl${variance && variance > 0 ? ' late' : ''}`}>{label}</span>
                 </div>
               )
             })}

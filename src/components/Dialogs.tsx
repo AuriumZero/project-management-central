@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import type { Dispatch } from 'react'
-import { calendarOf } from '../lib/calendar'
+import { finishVariance, formatVariance } from '../lib/baseline'
+import { calendarOf, workdayOffset } from '../lib/calendar'
 import type { Calendar, CustomHoliday } from '../lib/calendar'
 import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { usHolidays } from '../lib/holidays'
 import { nameFromFile, readPlan } from '../lib/importPlan'
-import { childrenOf, dropsLinks, outline } from '../lib/plan'
+import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { makeId } from '../lib/storage'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
@@ -480,6 +481,57 @@ export function HolidaysDialog({ project, dispatch, onClose, toast }: DialogBase
         <div><button type="button" className="btn small" onClick={add}>+ Add day off</button></div>
       </fieldset>
       <FormError message={error} />
+    </Modal>
+  )
+}
+
+/** Saves the plan as a baseline to measure slippage against, and shows or clears it. */
+export function BaselineDialog({ project, dispatch, onClose, toast, shown, onShow }: DialogBase & { project: Project; shown: boolean; onShow: (show: boolean) => void }) {
+  const base = project.baseline
+  const cal = calendarOf(project)
+  const leaves = project.tasks.filter((t) => !project.tasks.some((c) => c.parentId === t.id))
+  const slips = base ? leaves.map((t) => finishVariance(t, base, cal)).filter((v): v is number => v !== null) : []
+  const late = slips.filter((v) => v > 0).length
+  const summary = projectSummary(project.tasks)
+  const baseEnd = base ? Math.max(...Object.values(base.tasks).map((d) => toDay(d.end))) : null
+  const projectSlip = summary && baseEnd !== null && Number.isFinite(baseEnd) ? workdayOffset(baseEnd, summary.end, cal) : null
+
+  const save = () => {
+    dispatch({ type: 'setBaseline', saved: fromDay(today()) })
+    onShow(true)
+    onClose()
+    toast(base ? 'Baseline updated' : 'Baseline saved')
+  }
+
+  return (
+    <Modal
+      title="Baseline"
+      onClose={onClose}
+      onSubmit={save}
+      footer={<>
+        {base && <DeleteButton label="Clear baseline" onConfirm={() => { dispatch({ type: 'clearBaseline' }); onClose(); toast('Baseline cleared') }} />}
+        <div className="r">
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+          <button className="btn primary" disabled={!project.tasks.length}>{base ? 'Update to today’s plan' : 'Save baseline'}</button>
+        </div>
+      </>}
+    >
+      <p className="note">A baseline is a snapshot of your plan&apos;s dates. Save one when the plan is agreed, and the chart shows each task&apos;s original dates as a thin bar underneath, with how many working days it has slipped.</p>
+      {base ? (
+        <>
+          <p>
+            Saved <b>{formatDay(toDay(base.saved), { month: 'short', day: 'numeric', year: 'numeric' })}</b>.{' '}
+            {projectSlip !== null && <>The project finishes <b>{formatVariance(projectSlip)}</b>{projectSlip === 0 ? '' : ' against it'}. </>}
+            {late ? `${late} task${late === 1 ? ' is' : 's are'} running late.` : 'No tasks are running late.'}
+          </p>
+          <label className="hol-us">
+            <input type="checkbox" checked={shown} onChange={(e) => onShow(e.target.checked)} />
+            <span>Show the baseline on the chart</span>
+          </label>
+        </>
+      ) : (
+        <p>No baseline yet.</p>
+      )}
     </Modal>
   )
 }
