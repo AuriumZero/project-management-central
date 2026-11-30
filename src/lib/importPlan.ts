@@ -10,6 +10,8 @@ import { parseDateText, parsePercent } from './paste'
 import { keepManualStarts, parsePredecessors } from './plan'
 import { makeId } from './storage'
 import type { Impact, Risk, Task } from './types'
+import { readTickets, TICKET_HEADINGS } from './importTickets'
+import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
 type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes'
@@ -83,12 +85,18 @@ function findHeader<F extends string>(sheet: SheetData, spec: [F, string[]][]): 
 export interface ImportResult {
   tasks: Task[]
   risks: Risk[]
-  /** Sheets the tasks and risks came from. */
+  /** Tickets as read, not yet tied to tasks: see `linkTickets`. */
+  tickets: TicketRow[]
+  /** Task ID numbers in the file, for tickets that refer to tasks by number. */
+  taskIdByNum: Map<number, string>
+  /** Sheets the tasks, risks and tickets came from. */
   taskSheet?: string
   riskSheet?: string
+  ticketSheet?: string
   /** Column headings that were used, as written in the file. */
   taskColumns: string[]
   riskColumns: string[]
+  ticketColumns: string[]
   /** The project row of a file exported from this app, when there is one. */
   project?: { name: string; description: string }
   /** Problems with individual cells that were skipped. */
@@ -101,7 +109,7 @@ export interface ImportResult {
  * the file as "start no earlier than", so the import doesn't move anything.
  */
 export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()): ImportResult {
-  const result: ImportResult = { tasks: [], risks: [], taskColumns: [], riskColumns: [], warnings: [] }
+  const result: ImportResult = { tasks: [], risks: [], tickets: [], taskIdByNum: new Map(), taskColumns: [], riskColumns: [], ticketColumns: [], warnings: [] }
 
   // Risks: a sheet with a name and an impact or likelihood column.
   const riskSheets = sheets
@@ -109,9 +117,18 @@ export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()
     .filter((s): s is { sheet: SheetData; header: Header<RiskField> } => !!s.header && (s.header.cols.has('impact') || s.header.cols.has('likelihood')))
   const risky = riskSheets.sort((a, b) => b.header.cols.size - a.header.cols.size)[0]
 
-  // Tasks: the sheet (other than the risks') with the most recognised columns.
-  const taskSheets = sheets
+  // Tickets: a sheet with a title and a status or priority column that isn't a
+  // plan (no start date), or one named for tickets.
+  const ticketSheets = sheets
     .filter((sheet) => sheet !== risky?.sheet)
+    .map((sheet) => ({ sheet, header: findHeader(sheet, TICKET_HEADINGS), plan: findHeader(sheet, TASK_HEADINGS) }))
+    .filter((s): s is { sheet: SheetData; header: Header<TicketField>; plan: Header<TaskField> | null } =>
+      !!s.header && (s.header.cols.has('status') || s.header.cols.has('priority') || /ticket/i.test(s.sheet.name)) && !s.plan?.cols.has('start'))
+  const tickety = ticketSheets.sort((a, b) => Number(/ticket/i.test(b.sheet.name)) - Number(/ticket/i.test(a.sheet.name)) || b.header.cols.size - a.header.cols.size)[0]
+
+  // Tasks: the sheet (other than the risks' and tickets') with the most recognised columns.
+  const taskSheets = sheets
+    .filter((sheet) => sheet !== risky?.sheet && sheet !== tickety?.sheet)
     .map((sheet) => ({ sheet, header: findHeader(sheet, TASK_HEADINGS) }))
     .filter((s): s is { sheet: SheetData; header: Header<TaskField> } => !!s.header)
   const tasky = taskSheets.sort((a, b) => b.header.cols.size - a.header.cols.size)[0]
@@ -120,6 +137,11 @@ export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()
     result.taskSheet = tasky.sheet.name
     result.taskColumns = [...tasky.header.labels.values()]
     readTasks(tasky.sheet, tasky.header, week, todayDay, result)
+  }
+  if (tickety) {
+    result.ticketSheet = tickety.sheet.name
+    result.ticketColumns = [...tickety.header.labels.values()]
+    result.tickets = readTickets(tickety.sheet, tickety.header.cols, tickety.header.row, dayOf, todayDay)
   }
   if (risky) {
     result.riskSheet = risky.sheet.name
@@ -249,6 +271,7 @@ function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, 
     else task.deps = deps
   }
   result.tasks = keepManualStarts(tasks, week)
+  result.taskIdByNum = idByNum
 }
 
 const IMPACT_WORDS: [RegExp, Impact][] = [

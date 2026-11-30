@@ -186,6 +186,8 @@ textarea.input { resize: vertical; min-height: 84px }
 fieldset.field { border: 0; padding: 0; margin: 0 }
 fieldset.field legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 5px }
 .note.error { color: var(--p-urgent) }
+.note.warn ul { margin: 4px 0 0; padding-left: 18px }
+.note.warn > p:first-child { color: var(--fg) }
 .modal-key { display: block; color: var(--muted); font-size: 14px; font-weight: 500 }
 textarea.backup { min-height: 160px; font-size: 11px }
 .phead .title-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
@@ -328,3 +330,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .choice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 .choice input[type=radio] { margin: 0; accent-color: var(--accent) }
 .choice .input { flex: 1; min-width: 180px }
+
+.due-range { display: inline-flex; gap: 6px; align-items: center }
+.input.deliverable { max-width: 220px }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }

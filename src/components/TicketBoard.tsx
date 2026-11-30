@@ -1,19 +1,52 @@
 import { useState } from 'react'
 import type { Dispatch } from 'react'
-import { formatDay, toDay, today } from '../lib/dates'
+import { formatDay, toDay, today, weekday } from '../lib/dates'
 import { PRIORITIES, STATUSES } from '../lib/types'
 import type { Project, Status, Ticket, TicketType } from '../lib/types'
 import type { Action } from '../state/reducer'
 
+export type DueFilter = '' | 'overdue' | 'week' | 'next14' | 'none' | 'range'
+
 export interface TicketFilters {
   query: string
   type: TicketType | ''
+  /** A task id (a parent includes its subtasks' tickets), `none` for unlinked tickets, or `''` for all. */
+  deliverable?: string
+  due?: DueFilter
+  /** Inclusive `YYYY-MM-DD` bounds for `due: 'range'`; either can be empty. */
+  dueFrom?: string
+  dueTo?: string
 }
 
-export function filterTickets(project: Project, { query, type }: TicketFilters): Ticket[] {
-  const q = query.trim().toLowerCase()
+export const NO_FILTERS: TicketFilters = { query: '', type: '', deliverable: '', due: '', dueFrom: '', dueTo: '' }
+
+export const isFiltered = (f: TicketFilters) => Boolean(f.query.trim() || f.type || f.deliverable || f.due)
+
+/** Whether a due date passes the filter. Overdue leaves out tickets that are done. */
+function dueMatches(t: Ticket, f: TicketFilters, todayDay: number): boolean {
+  if (!f.due) return true
+  if (f.due === 'none') return !t.due
+  if (!t.due) return false
+  const d = toDay(t.due)
+  switch (f.due) {
+    case 'overdue': return d < todayDay && t.status !== 'done'
+    // Through Sunday of this week.
+    case 'week': return d >= todayDay && d <= todayDay + ((7 - weekday(todayDay)) % 7)
+    case 'next14': return d >= todayDay && d <= todayDay + 13
+    case 'range': return (!f.dueFrom || d >= toDay(f.dueFrom)) && (!f.dueTo || d <= toDay(f.dueTo))
+  }
+}
+
+export function filterTickets(project: Project, f: TicketFilters, todayDay = today()): Ticket[] {
+  const q = f.query.trim().toLowerCase()
+  const under = f.deliverable && f.deliverable !== 'none'
+    ? new Set([f.deliverable, ...project.tasks.filter((t) => t.parentId === f.deliverable).map((t) => t.id)])
+    : null
   return project.tickets.filter((t) =>
-    (!type || t.type === type) &&
+    (!f.type || t.type === f.type) &&
+    (f.deliverable !== 'none' || !t.taskId) &&
+    (!under || under.has(t.taskId)) &&
+    dueMatches(t, f, todayDay) &&
     (!q || `${project.key}-${t.num} ${t.title} ${t.description}`.toLowerCase().includes(q)))
 }
 
@@ -35,7 +68,7 @@ export function TicketBoard({ project, filters, dispatch, onOpen, onNew }: Ticke
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<Status | null>(null)
   const visible = filterTickets(project, filters)
-  const filtered = Boolean(filters.query.trim() || filters.type)
+  const filtered = isFiltered(filters)
   const todayDay = today()
 
   const drop = (status: Status, id: string) => {

@@ -6,6 +6,7 @@ import type { Calendar, CustomHoliday } from '../lib/calendar'
 import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { usHolidays } from '../lib/holidays'
 import { nameFromFile, readPlan } from '../lib/importPlan'
+import { linkTickets } from '../lib/importTickets'
 import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { makeId } from '../lib/storage'
@@ -344,10 +345,16 @@ interface ImportDialogProps extends DialogBase {
 /** Shows what was found in a spreadsheet, then adds it to a new project or the open one. */
 export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toast }: ImportDialogProps) {
   const preview = readPlan(sheets, 'weekdays')
-  const [target, setTarget] = useState<'new' | 'current'>('new')
+  // A file of only tickets most likely belongs to the plan that's open.
+  const [target, setTarget] = useState<'new' | 'current'>(project && preview.tickets.length && !preview.tasks.length ? 'current' : 'new')
   const [name, setName] = useState(preview.project?.name ?? nameFromFile(fileName))
   const nTasks = preview.tasks.length
   const nRisks = preview.risks.length
+  const nTickets = preview.tickets.length
+  const planTasks = target === 'current' && project ? project.tasks : []
+  const links = linkTickets(preview.tickets, preview.tasks, preview.taskIdByNum, planTasks)
+  const nLinked = links.tickets.filter((t) => t.taskId).length
+  const hasRefs = preview.ticketColumns.length > 0 && preview.tickets.some((t) => t.ref || t.refNum !== null)
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
   const save = () => {
@@ -359,14 +366,16 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
       week = 'weekdays'
     }
     // Read again for the project's working week, so durations count the same days.
-    const { tasks, risks } = readPlan(sheets, week)
-    actions.push({ type: 'importItems', tasks, risks }, { type: 'setView', view: tasks.length ? 'gantt' : 'risks' })
+    const read = readPlan(sheets, week)
+    const { tickets } = linkTickets(read.tickets, read.tasks, read.taskIdByNum, planTasks)
+    const view = read.tasks.length ? 'gantt' : read.risks.length ? 'risks' : 'board'
+    actions.push({ type: 'importItems', tasks: read.tasks, risks: read.risks, tickets }, { type: 'setView', view })
     dispatch({ type: 'batch', actions })
     onClose()
-    toast(`Imported ${[nTasks && count(nTasks, 'task'), nRisks && count(nRisks, 'risk')].filter(Boolean).join(' and ')}`)
+    toast(`Imported ${[nTasks && count(nTasks, 'task'), nRisks && count(nRisks, 'risk'), nTickets && count(nTickets, 'ticket')].filter(Boolean).join(', ')}`)
   }
 
-  const found = nTasks + nRisks > 0
+  const found = nTasks + nRisks + nTickets > 0
   return (
     <Modal
       title="Import from Excel"
@@ -380,10 +389,29 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
       {found ? (
         <div className="import">
           <p>
-            Found {[nTasks && `${count(nTasks, 'task')} on the “${preview.taskSheet}” sheet`, nRisks && `${count(nRisks, 'risk')} on the “${preview.riskSheet}” sheet`].filter(Boolean).join(' and ')} in <b>{fileName}</b>.
+            Found {[
+              nTasks && `${count(nTasks, 'task')} on the “${preview.taskSheet}” sheet`,
+              nRisks && `${count(nRisks, 'risk')} on the “${preview.riskSheet}” sheet`,
+              nTickets && `${count(nTickets, 'ticket')} on the “${preview.ticketSheet}” sheet`,
+            ].filter(Boolean).join(', ')} in <b>{fileName}</b>.
           </p>
           {nTasks > 0 && <p className="note">Task columns used: {preview.taskColumns.join(', ')}.</p>}
           {nRisks > 0 && <p className="note">Risk columns used: {preview.riskColumns.join(', ')}.</p>}
+          {nTickets > 0 && <p className="note">Ticket columns used: {preview.ticketColumns.join(', ')}.</p>}
+          {nTickets > 0 && (hasRefs ? (
+            <div className={`note${links.unmatched.length ? ' warn' : ''}`} data-testid="ticket-links">
+              <p>{nLinked} of {count(nTickets, 'ticket')} will be linked to {target === 'current' && project && !nTasks ? `tasks in “${project.name}”` : 'plan tasks'}.</p>
+              {links.unmatched.length > 0 && <>
+                <p>No task matches these, so they&apos;ll come in unlinked (you can link them afterwards):</p>
+                <ul>
+                  {links.unmatched.slice(0, 5).map((u) => <li key={u.line}>Row {u.line}, “{u.title}”: {u.ref}</li>)}
+                  {links.unmatched.length > 5 && <li>…and {links.unmatched.length - 5} more</li>}
+                </ul>
+              </>}
+            </div>
+          ) : (
+            <p className="note">Add a Deliverable column (a task name, a task ID number, or Parent / Task) to link tickets to plan tasks.</p>
+          ))}
           {preview.warnings.length > 0 && (
             <div className="note error" role="alert">
               {preview.warnings.slice(0, 3).map((w) => <p key={w}>{w}</p>)}
@@ -411,6 +439,7 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
           <p className="note">
             The first rows of a sheet need column headings. For tasks, use Task (or Name) plus any of Start, Finish, Days,
             % Complete, Assignee, Predecessors and Notes. For risks, use Risk plus Impact or Likelihood, and optionally Type and Notes.
+            For tickets, use Title plus Status or Priority, and optionally Type, Due, Description and Deliverable (the plan task each ticket belongs to).
             A file exported from this app works as a template.
           </p>
         </>

@@ -5,11 +5,13 @@ import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
 import type { RiskLogHandle } from './components/RiskLog'
 import { TicketBoard } from './components/TicketBoard'
-import type { TicketFilters } from './components/TicketBoard'
+import { isFiltered, NO_FILTERS } from './components/TicketBoard'
+import type { DueFilter, TicketFilters } from './components/TicketBoard'
 import type { WorkWeek } from './lib/calendar'
 import { formatDay } from './lib/dates'
 import { projectStats } from './lib/schedule'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
+import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
 import type { AppState, Project, Status, Task, Ticket, TicketType } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
@@ -83,7 +85,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
   const state = history.present
   const [details, setDetails] = useState(initialDetails)
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [filters, setFilters] = useState<TicketFilters>({ query: '', type: '' })
+  const [filters, setFilters] = useState<TicketFilters>(NO_FILTERS)
   const [toastMsg, setToastMsg] = useState<ToastState | null>(null)
   const [critical, setCritical] = usePref('pmc.ui.critical', false)
   const [showBaseline, setShowBaseline] = usePref('pmc.ui.baseline', true)
@@ -109,6 +111,10 @@ export default function App({ initialState }: { initialState?: AppState }) {
       toast('This browser is not saving changes. Back up your data before closing.')
     }
   }, [state, toast])
+
+  // A deliverable belongs to one project: drop it when switching.
+  const projectId = project?.id
+  useEffect(() => { setFilters((f) => (f.deliverable ? { ...f, deliverable: '' } : f)) }, [projectId])
 
   // Finishing a task offers to close the tickets still open on it.
   const previous = useRef(project)
@@ -180,7 +186,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
   }
 
   const importButton = (
-    <button className="btn" onClick={() => importInput.current?.click()} title="Add tasks and risks from an .xlsx or .csv file, to a new project or this one">Import from Excel</button>
+    <button className="btn" onClick={() => importInput.current?.click()} title="Add tasks, risks and tickets from an .xlsx or .csv file, to a new project or this one">Import from Excel</button>
   )
 
   const dialogProps = { dispatch, onClose: closeDialog, toast }
@@ -255,23 +261,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
               <div className="tools">
                 {project.view === 'board' ? (
                   <>
-                    <input
-                      className="input filter"
-                      type="search"
-                      placeholder="Filter tickets"
-                      aria-label="Filter tickets"
-                      value={filters.query}
-                      onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-                    />
-                    <select
-                      className="input"
-                      aria-label="Ticket type"
-                      value={filters.type}
-                      onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TicketType | '' }))}
-                    >
-                      <option value="">All types</option>
-                      {TICKET_TYPES.map((t) => <option key={t} value={t}>{capitalize(t)}</option>)}
-                    </select>
+                    <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
                   </>
                 ) : project.view === 'risks' ? (
@@ -336,6 +326,60 @@ export default function App({ initialState }: { initialState?: AppState }) {
               </div>
             </div>
             {project.view === 'board' ? (
+              <>
+              <div className="filters" role="search" aria-label="Ticket filters">
+                <input
+                  className="input filter"
+                  type="search"
+                  placeholder="Filter tickets"
+                  aria-label="Filter tickets"
+                  value={filters.query}
+                  onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+                />
+                <select
+                  className="input"
+                  aria-label="Ticket type"
+                  value={filters.type}
+                  onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TicketType | '' }))}
+                >
+                  <option value="">All types</option>
+                  {TICKET_TYPES.map((t) => <option key={t} value={t}>{capitalize(t)}</option>)}
+                </select>
+                <select
+                  className="input deliverable"
+                  aria-label="Deliverable"
+                  title="Show tickets for one plan task. A parent task includes its subtasks' tickets."
+                  value={filters.deliverable ?? ''}
+                  onChange={(e) => setFilters((f) => ({ ...f, deliverable: e.target.value }))}
+                >
+                  <option value="">All deliverables</option>
+                  <option value="none">Not linked to a task</option>
+                  {outline(project.tasks).map(({ task, depth }) => (
+                    <option key={task.id} value={task.id}>{depth ? '\u00a0\u00a0\u00a0' : ''}{task.name || 'Untitled'}</option>
+                  ))}
+                </select>
+                <select
+                  className="input"
+                  aria-label="Due date"
+                  value={filters.due ?? ''}
+                  onChange={(e) => setFilters((f) => ({ ...f, due: e.target.value as DueFilter }))}
+                >
+                  <option value="">Any due date</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="week">Due this week</option>
+                  <option value="next14">Due in the next 14 days</option>
+                  <option value="none">No due date</option>
+                  <option value="range">Due between…</option>
+                </select>
+                {filters.due === 'range' && (
+                  <span className="due-range">
+                    <input className="input" type="date" aria-label="Due from" value={filters.dueFrom ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueFrom: e.target.value }))} />
+                    <span aria-hidden="true">–</span>
+                    <input className="input" type="date" aria-label="Due to" value={filters.dueTo ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueTo: e.target.value }))} />
+                  </span>
+                )}
+                {isFiltered(filters) && <button className="btn ghost small" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}
+              </div>
               <TicketBoard
                 project={project}
                 filters={filters}
@@ -343,6 +387,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
                 onOpen={(ticket) => setDialog({ kind: 'ticket', ticket })}
                 onNew={(status) => setDialog({ kind: 'ticket', status })}
               />
+              </>
             ) : project.view === 'risks' ? (
               <RiskLog ref={risks} project={project} dispatch={dispatch} toast={toast} />
             ) : (

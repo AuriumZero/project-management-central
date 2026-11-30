@@ -1,7 +1,7 @@
 import { calendarOf, isWorkday, workdaysBetween } from './calendar'
 import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
-import { IMPACTS } from './types'
+import { IMPACTS, STATUSES } from './types'
 import type { Project } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
@@ -218,10 +218,53 @@ function risksSheet(project: Project): Sheet {
   }
 }
 
-/** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, and the risk log. */
+/**
+ * The ticket list. Task ID and Deliverable name the plan task each ticket
+ * belongs to (as `Parent / Subtask` for a subtask), so the sheet imports back
+ * into the same tasks, and doubles as a template for importing tickets.
+ */
+function ticketsSheet(project: Project): Sheet {
+  const rows = outline(project.tasks)
+  const byId = new Map(rows.map((r) => [r.task.id, r]))
+  const nameOf = (id: string) => {
+    const row = byId.get(id)
+    if (!row) return ''
+    const parent = row.task.parentId ? byId.get(row.task.parentId)?.task.name : ''
+    return parent ? `${parent} / ${row.task.name}` : row.task.name
+  }
+  const tickets = [...project.tickets].sort((a, b) => a.num - b.num)
+  const head = ['Key', 'Title', 'Status', 'Priority', 'Type', 'Task ID', 'Deliverable', 'Due', 'Created', 'Description']
+  return {
+    name: 'Tickets',
+    cols: [9, 40, 12, 10, 10, 8, 36, 14, 14, 60],
+    freeze: { rows: 1, cols: 2 },
+    autoFilter: `A1:${colName(head.length - 1)}${tickets.length + 1}`,
+    rows: [
+      head.map((h, i) => cell(h, i >= 2 && i <= 5 ? 'headCenter' : 'head')),
+      ...tickets.map((t) => [
+        cell(`${project.key}-${t.num}`, 'riskNum'),
+        cell(t.title, 'riskText'),
+        cell(STATUSES.find(([s]) => s === t.status)?.[1] ?? t.status, 'riskNum'),
+        cell(t.priority[0].toUpperCase() + t.priority.slice(1), 'riskNum'),
+        cell(t.type[0].toUpperCase() + t.type.slice(1), 'riskNum'),
+        cell(byId.get(t.taskId)?.num, 'riskNum'),
+        cell(nameOf(t.taskId), 'riskText'),
+        cell(t.due ? excelDate(toDay(t.due)) : undefined, 'date'),
+        cell(excelDate(toDay(t.created)), 'date'),
+        cell(t.description, 'riskText'),
+      ]),
+    ],
+  }
+}
+
+/** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the risk log and the tickets. */
 export function planWorkbook(project: Project, todayDay = today()): Uint8Array {
   return buildXlsx({
-    sheets: [tasksSheet(project), ganttSheet(project, todayDay), ...(project.risks.length ? [risksSheet(project)] : [])],
+    sheets: [
+      tasksSheet(project), ganttSheet(project, todayDay),
+      ...(project.risks.length ? [risksSheet(project)] : []),
+      ...(project.tickets.length ? [ticketsSheet(project)] : []),
+    ],
     styles: NAMES.map((n) => STYLES[n]),
   })
 }

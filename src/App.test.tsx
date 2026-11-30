@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from './App'
 import { addWorkdays } from './lib/calendar'
-import { fromDay, toDay } from './lib/dates'
+import { fromDay, toDay, today } from './lib/dates'
 import { loadState, seedState, STORAGE_KEY } from './lib/storage'
 
 const renderApp = () => {
@@ -391,6 +391,44 @@ describe('App', () => {
     expect(screen.getByDisplayValue('Send invites')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     expect(screen.queryByRole('heading', { level: 1, name: 'Party plan' })).not.toBeInTheDocument()
+  })
+
+  it('imports tickets into the open project, linked to its tasks by name', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: 'Tickets' }))
+    const csv = 'Title,Status,Priority,Deliverable,Due\nHero banner,In progress,High,Design / Visual design,12/1/2026\nCheck redirects,To do,,Launch,\nMystery,Done,,Catering,\n'
+    await user.upload(screen.getByTestId('import-input'), new File([csv], 'tickets.csv', { type: 'text/csv' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Import from Excel' })
+    expect(dialog).toHaveTextContent('Found 3 tickets on the “tickets” sheet')
+    expect(within(dialog).getByRole('radio', { name: /The end of/ })).toBeChecked()
+    expect(within(dialog).getByTestId('ticket-links')).toHaveTextContent('2 of 3 tickets will be linked to tasks in “Website relaunch (example)”')
+    expect(within(dialog).getByTestId('ticket-links')).toHaveTextContent('Row 4, “Mystery”: Catering')
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Imported 3 tickets')
+    const card = screen.getByRole('button', { name: /WEB-8.*Hero banner/ })
+    expect(card).toHaveTextContent('↳ Visual design')
+  })
+
+  it('filters tickets by deliverable and due date', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: 'Tickets' }))
+    const titles = () => screen.queryAllByRole('button', { name: /^WEB-\d/ }).map((b) => b.querySelector('.ti')!.textContent)
+    expect(titles()).toHaveLength(7)
+    // Design includes its subtasks' tickets (wireframes and visual design).
+    await user.selectOptions(screen.getByLabelText('Deliverable'), screen.getByRole('option', { name: 'Design' }))
+    expect(titles().sort()).toEqual(['Mobile nav wireframe', 'Pick type and colour palette', 'Pricing page wireframe'])
+    await user.selectOptions(screen.getByLabelText('Deliverable'), screen.getByRole('option', { name: /Wireframes/ }))
+    expect(titles().sort()).toEqual(['Mobile nav wireframe', 'Pricing page wireframe'])
+    await user.selectOptions(screen.getByLabelText('Deliverable'), 'All deliverables')
+    await user.selectOptions(screen.getByLabelText('Due date'), 'No due date')
+    expect(titles().sort()).toEqual(['Interview three customers about checkout', 'Set up analytics events'])
+    await user.selectOptions(screen.getByLabelText('Due date'), 'Due between…')
+    const day = (n: number) => fromDay(today() + n)
+    fireEvent.change(screen.getByLabelText('Due from'), { target: { value: day(1) } })
+    fireEvent.change(screen.getByLabelText('Due to'), { target: { value: day(5) } })
+    expect(titles().sort()).toEqual(['Mobile nav wireframe', 'Pick type and colour palette', 'Pricing page wireframe'])
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(titles()).toHaveLength(7)
   })
 
   it('adds imported risks to the open project', async () => {

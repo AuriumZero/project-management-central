@@ -44,7 +44,7 @@ export type Action =
   | { type: 'clearBaseline' }
   | { type: 'replaceAll'; state: AppState }
   /** Adds tasks and risks read from a spreadsheet to the end of the current project. */
-  | { type: 'importItems'; tasks: Task[]; risks: Risk[] }
+  | { type: 'importItems'; tasks: Task[]; risks: Risk[]; tickets?: Omit<Ticket, 'num'>[] }
   /** Several changes as one step, so a paste is undone in one go. */
   | { type: 'batch'; actions: Action[] }
 
@@ -384,6 +384,10 @@ export function reducer(state: AppState, action: Action): AppState {
         ...p,
         tasks: action.tasks.length ? schedule([...p.tasks, ...action.tasks], calendarOf(p)) : p.tasks,
         risks: [...p.risks, ...action.risks],
+        // Imported tickets are numbered after the project's own. Task progress
+        // is kept as in the file; tickets drive it from their next change.
+        tickets: [...p.tickets, ...(action.tickets ?? []).map((t, i) => ({ ...t, num: p.seq + i + 1 }))],
+        seq: p.seq + (action.tickets?.length ?? 0),
       }))
 
     case 'batch':
