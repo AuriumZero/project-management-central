@@ -1,7 +1,7 @@
 import { fromDay, toDay } from '../lib/dates'
-import { addWorkdays, snapWorkday } from '../lib/calendar'
-import type { WorkWeek } from '../lib/calendar'
-import { childrenOf, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
+import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
+import type { Calendar, WorkWeek } from '../lib/calendar'
+import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import type { AppState, Dependency, Project, Risk, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
@@ -15,6 +15,7 @@ export type Action =
   /** Inline edits. A new start keeps the task's length; `days` sets the length in working days. */
   | { type: 'updateTask'; id: string; patch: Partial<Omit<Task, 'id'>> & { days?: number } }
   | { type: 'setWorkWeek'; workWeek: WorkWeek }
+  | { type: 'setUsHolidays'; on: boolean }
   | { type: 'moveTask'; id: string; by: -1 | 1 }
   /**
    * Drag to reorder: puts the task before `before` (or last) among the tasks
@@ -55,11 +56,29 @@ function withCurrent(state: AppState, fn: (p: Project) => Project): AppState {
 }
 
 /** Applies a change to the current project's tasks, then re-schedules the plan. */
-function withTasks(state: AppState, fn: (tasks: Task[], week: WorkWeek) => Task[]): AppState {
+function withTasks(state: AppState, fn: (tasks: Task[], week: Calendar) => Task[]): AppState {
   return withCurrent(state, (p) => {
-    const tasks = fn(p.tasks, p.workWeek)
-    return tasks === p.tasks ? p : { ...p, tasks: schedule(tasks, p.workWeek) }
+    const cal = calendarOf(p)
+    const tasks = fn(p.tasks, cal)
+    return tasks === p.tasks ? p : { ...p, tasks: schedule(tasks, cal) }
   })
+}
+
+/** Re-schedules a project's tasks on its (changed) calendar. */
+function rescheduled(p: Project): Project {
+  return { ...p, tasks: schedule(p.tasks, calendarOf(p)) }
+}
+
+/**
+ * Moves a project onto a new calendar keeping each task's length in working
+ * days, so a 5-day task over a holiday still takes 5 working days.
+ */
+function keepDurations(before: Project, after: Project): Project {
+  const from = calendarOf(before)
+  const to = calendarOf(after)
+  const parents = new Set(before.tasks.map((t) => t.parentId).filter(Boolean))
+  const tasks = before.tasks.map((t) => (parents.has(t.id) ? t : placeAt(t, toDay(t.start), to, 1, duration(t, from))))
+  return { ...after, tasks: schedule(tasks, to) }
 }
 
 /** Rewrites which tasks wait on `id`. Each entry names a successor and how it is linked. */
@@ -170,7 +189,11 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'setWorkWeek':
       return withCurrent(state, (p) =>
-        p.workWeek === action.workWeek ? p : { ...p, workWeek: action.workWeek, tasks: schedule(p.tasks, action.workWeek) })
+        p.workWeek === action.workWeek ? p : rescheduled({ ...p, workWeek: action.workWeek }))
+
+    case 'setUsHolidays':
+      return withCurrent(state, (p) =>
+        !!p.usHolidays === action.on ? p : keepDurations(p, { ...p, usHolidays: action.on }))
 
     case 'moveTask':
       return withTasks(state, (tasks) => {
@@ -259,7 +282,7 @@ export function reducer(state: AppState, action: Action): AppState {
         const gone = new Set([action.id, ...childrenOf(p.tasks, action.id).map((t) => t.id)])
         return {
           ...p,
-          tasks: schedule(p.tasks.filter((t) => !gone.has(t.id)).map((t) => ({ ...t, deps: t.deps.filter((d) => !gone.has(d.id)) })), p.workWeek),
+          tasks: schedule(p.tasks.filter((t) => !gone.has(t.id)).map((t) => ({ ...t, deps: t.deps.filter((d) => !gone.has(d.id)) })), calendarOf(p)),
           tickets: p.tickets.map((t) => (gone.has(t.taskId) ? { ...t, taskId: '' } : t)),
         }
       })
@@ -309,7 +332,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'importItems':
       return withCurrent(state, (p) => ({
         ...p,
-        tasks: action.tasks.length ? schedule([...p.tasks, ...action.tasks], p.workWeek) : p.tasks,
+        tasks: action.tasks.length ? schedule([...p.tasks, ...action.tasks], calendarOf(p)) : p.tasks,
         risks: [...p.risks, ...action.risks],
       }))
 

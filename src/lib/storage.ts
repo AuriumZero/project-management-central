@@ -1,3 +1,4 @@
+import { calendarOf } from './calendar'
 import { fromDay, isValidDate, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
@@ -112,6 +113,9 @@ export function parseBackup(text: string): AppState | string {
   const projects: Project[] = data.projects.filter(isObj).map((p) => {
     // Projects saved before the setting existed get the Microsoft Project default.
     const workWeek = p.workWeek === 'all' ? 'all' : 'weekdays'
+    // Off for projects saved before the setting existed, so their dates don't move.
+    const usHolidays = p.usHolidays === true
+    const cal = calendarOf({ workWeek, usHolidays })
     const tasks: Task[] = (Array.isArray(p.tasks) ? p.tasks : []).filter(isObj)
       .filter((t) => isValidDate(t.start) && isValidDate(t.end))
       .map((t) => ({
@@ -157,13 +161,14 @@ export function parseBackup(text: string): AppState | string {
       description: str(p.description),
       // Repairs the outline, drops links that can't be scheduled and rolls up parents.
       // Older plans only pushed tasks later, so gaps after predecessors were set by hand; keep them.
-      tasks: schedule(Number(data.v) >= 3 ? tasks : keepManualStarts(tasks, workWeek), workWeek),
+      tasks: schedule(Number(data.v) >= 3 ? tasks : keepManualStarts(tasks, cal), cal),
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
       view: p.view === 'board' || p.view === 'risks' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
+      ...(usHolidays ? { usHolidays } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id

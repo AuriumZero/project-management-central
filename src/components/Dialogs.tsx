@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { Dispatch } from 'react'
+import { calendarOf } from '../lib/calendar'
+import type { Calendar } from '../lib/calendar'
 import { fromDay, toDay, today } from '../lib/dates'
 import { nameFromFile, readPlan } from '../lib/importPlan'
 import { childrenOf, dropsLinks, outline } from '../lib/plan'
@@ -348,7 +350,7 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
 
   const save = () => {
     const actions: Action[] = []
-    let week = project?.workWeek ?? 'weekdays'
+    let week: Calendar = project ? calendarOf(project) : 'weekdays'
     if (target === 'new' || !project) {
       const fields = { name: name.trim() || nameFromFile(fileName), description: preview.project?.description ?? '' }
       actions.push({ type: 'createProject', project: { id: makeId(), ...fields, key: projectKey(fields.name) } })

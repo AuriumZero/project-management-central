@@ -1,4 +1,4 @@
-import { isWorkday, workdaysBetween } from './calendar'
+import { calendarOf, isWorkday, workdaysBetween } from './calendar'
 import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
 import { IMPACTS } from './types'
@@ -68,20 +68,21 @@ const styleFor = (kind: Kind, what: Column): StyleName =>
 
 /** The rows both sheets list: the project (row 0), then every task in outline order. */
 function planRows(project: Project) {
-  const { tasks, workWeek } = project
+  const { tasks } = project
+  const cal = calendarOf(project)
   const rows = outline(tasks)
   const numById = new Map(rows.map((r) => [r.task.id, r.num]))
   const summary = projectSummary(tasks)
   const list = summary ? [{
     num: 0, name: project.name, kind: 'project' as Kind, type: 'Project', start: summary.start, end: summary.end,
-    days: workdaysBetween(summary.start, summary.end, workWeek), progress: summary.progress,
+    days: workdaysBetween(summary.start, summary.end, cal), progress: summary.progress,
     assignee: '', preds: '', succs: '', notes: project.description, milestone: false, summaryBar: true,
   }] : []
   for (const { task, num, depth, hasChildren } of rows) {
     list.push({
       num, name: task.name || 'Untitled', kind: depth ? 'sub' : 'parent',
       type: task.milestone ? 'Milestone' : depth ? 'Subtask' : 'Parent task',
-      start: toDay(task.start), end: toDay(task.end), days: duration(task, workWeek), progress: task.progress,
+      start: toDay(task.start), end: toDay(task.end), days: duration(task, cal), progress: task.progress,
       assignee: hasChildren ? '' : task.assignee,
       preds: formatPredecessors(task, numById), succs: formatSuccessors(task, tasks, numById),
       notes: task.notes ?? '', milestone: !!task.milestone, summaryBar: hasChildren,
@@ -129,7 +130,7 @@ function ganttSheet(project: Project, todayDay: number): Sheet {
   const grid: (Cell | null)[][] = []
   const put = (r: number, c: number, v: Cell | null) => { (grid[r] ??= [])[c] = v }
   put(0, 0, cell(project.name, 'title'))
-  put(1, 0, cell(`Gantt chart · ${project.workWeek === 'weekdays' ? 'Mon–Fri working days' : '7-day weeks'} · exported ${formatDay(todayDay, { month: 'short', day: 'numeric', year: 'numeric' })}`, 'subtitle'))
+  put(1, 0, cell(`Gantt chart · ${project.workWeek === 'weekdays' ? 'Mon–Fri working days' : '7-day weeks'}${project.usHolidays ? ' · US holidays off' : ''} · exported ${formatDay(todayDay, { month: 'short', day: 'numeric', year: 'numeric' })}`, 'subtitle'))
   LEFT.forEach((h, c) => put(TOP - 1, c, cell(h, c === 1 ? 'head' : 'headCenter')))
   if (!rows.length) {
     sheet.rows = grid
@@ -142,7 +143,7 @@ function ganttSheet(project: Project, todayDay: number): Sheet {
   const last = Math.max(...rows.map((r) => r.end)) + 3
   const days = last - first + 1
   const col = (day: number) => LEFT.length + day - first
-  const weekends = project.workWeek === 'weekdays'
+  const cal = calendarOf(project)
   const merges: string[] = []
 
   for (let d = first; d <= last; d++) {
@@ -152,7 +153,7 @@ function ganttSheet(project: Project, todayDay: number): Sheet {
       for (let x = d + 1; x <= monthEnd; x++) put(TOP - 2, col(x), cell(undefined, 'month'))
       if (monthEnd > d) merges.push(`${ref(TOP - 2, col(d))}:${ref(TOP - 2, col(monthEnd))}`)
     }
-    const off = weekends && !isWorkday(d, 'weekdays')
+    const off = !isWorkday(d, cal)
     put(TOP - 1, col(d), cell(dayOfMonth(d), d === todayDay ? 'dayToday' : off ? 'dayWeekend' : 'day'))
   }
 
@@ -167,7 +168,7 @@ function ganttSheet(project: Project, todayDay: number): Sheet {
     // The finished share of a bar is the darker part, as on screen.
     const doneTo = r.start + Math.round(((r.end - r.start + 1) * r.progress) / 100) - 1
     for (let d = first; d <= last; d++) {
-      let style: StyleName | null = weekends && !isWorkday(d, 'weekdays') ? 'weekend' : null
+      let style: StyleName | null = !isWorkday(d, cal) ? 'weekend' : null
       if (d >= r.start && d <= r.end && !r.milestone) style = r.summaryBar ? 'barSummary' : d <= doneTo ? 'barDone' : 'barTodo'
       if (r.milestone && d === r.start) put(y, col(d), cell('◆', 'milestone'))
       else if (style) put(y, col(d), cell(undefined, style))

@@ -46,6 +46,17 @@ describe('parseBackup', () => {
     expect(parseBackup('{"hello":1}')).toBe('That file is not a Project Management Central backup.')
   })
 
+  it('keeps the US holiday setting, and leaves it off for older saves', () => {
+    const backup = (extra: object) => JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', workWeek: 'weekdays', ...extra,
+      tasks: [{ id: 't', name: 'T', start: '2026-11-25', end: '2026-11-27', progress: 0, deps: [] }] }] })
+    const on = parseBackup(backup({ usHolidays: true }))
+    const old = parseBackup(backup({}))
+    if (typeof on === 'string' || typeof old === 'string') throw new Error('unreadable')
+    expect(on.projects[0].usHolidays).toBe(true)
+    expect(old.projects[0]).not.toHaveProperty('usHolidays')
+    expect(old.projects[0].tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-27' })
+  })
+
   it('reads data saved by the original single-file version', () => {
     const legacy = {
       v: 1,

@@ -2,7 +2,7 @@
 :root {
   --bg: #f3f5f4; --surface: #ffffff; --sunk: #e8ecea; --line: #d5dcd9; --fg: #17201d; --muted: #5d6b66;
   --accent: #0f6e66; --accent-fg: #ffffff; --accent-soft: #d3ebe7; --bar: #2f8c82; --bar-done: #8aa39c;
-  --weekend: rgba(23,32,29,.035); --today: #c2410c;
+  --weekend: rgba(23,32,29,.035); --holiday: rgba(194,65,12,.09); --today: #c2410c;
   --p-low: #64748b; --p-medium: #2563eb; --p-high: #c2410c; --p-urgent: #b91c1c;
   --f-display: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif;
   --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -12,9 +12,10 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #101614; --surface: #18201d; --sunk: #0c110f; --line: #2b3632; --fg: #e4ebe8; --muted: #93a39d;
   --accent: #4fc1b4; --accent-fg: #06201c; --accent-soft: #173733; --bar: #3a9e93; --bar-done: #4f6660;
-  --weekend: rgba(255,255,255,.03); --today: #fb923c;
+  --weekend: rgba(255,255,255,.03); --holiday: rgba(251,146,60,.12); --today: #fb923c;
   --p-low: #94a3b8; --p-medium: #60a5fa; --p-high: #fb923c; --p-urgent: #f87171; color-scheme: dark } }
 :root[data-theme="dark"] {
+  --holiday: rgba(251,146,60,.12);
   --bg: #101614; --surface: #18201d; --sunk: #0c110f; --line: #2b3632; --fg: #e4ebe8; --muted: #93a39d;
   --accent: #4fc1b4; --accent-fg: #06201c; --accent-soft: #173733; --bar: #3a9e93; --bar-done: #4f6660;
   --weekend: rgba(255,255,255,.03); --today: #fb923c;
@@ -88,6 +89,8 @@ h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; lette
 .g-body { position: relative; flex: none }
 .g-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sunk) }
 .g-wkend { position: absolute; top: 0; bottom: 0; background: var(--weekend) }
+.g-holiday { position: absolute; top: 0; bottom: 0; background: var(--holiday) }
+.g-day.hol { color: var(--today) }
 .g-rowline { position: absolute; left: 0; right: 0; height: 1px; background: var(--sunk) }
 .g-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--today); z-index: 2 }
 .g-today-tag { position: absolute; top: 2px; transform: translateX(-50%); font: 600 9.5px var(--f-mono); color: var(--surface); background: var(--today); padding: 1px 4px; border-radius: 3px; letter-spacing: .04em }

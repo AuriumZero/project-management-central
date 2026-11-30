@@ -234,6 +234,13 @@ export default function App({ initialState }: { initialState?: AppState }) {
                       <option value="weekdays">Mon–Fri</option>
                       <option value="all">7 days a week</option>
                     </select>
+                    <div className="seg">
+                      <button
+                        aria-pressed={!!project.usHolidays}
+                        onClick={() => dispatch({ type: 'setUsHolidays', on: !project.usHolidays })}
+                        title="When on, US federal holidays (on their observed dates) are days off and don't count toward durations"
+                      >Skip US holidays</button>
+                    </div>
                     <div className="seg" role="group" aria-label="History">
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>

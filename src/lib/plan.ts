@@ -1,5 +1,5 @@
 import { addWorkdays, nextWorkday, prevWorkday, snapWorkday, workdayOffset, workdaysBetween } from './calendar'
-import type { WorkWeek } from './calendar'
+import type { Calendar } from './calendar'
 import { fromDay, spanDays, toDay } from './dates'
 import type { Dependency, LinkType, Task } from './types'
 
@@ -114,13 +114,12 @@ export function sanitize(input: Task[]): Task[] {
 }
 
 /** A task's length in working days; milestones have none. */
-export function duration(task: Task, week: WorkWeek): number {
+export function duration(task: Task, week: Calendar): number {
   return task.milestone ? 0 : Math.max(1, workdaysBetween(toDay(task.start), toDay(task.end), week))
 }
 
-/** Places a task at `start` (snapped onto the calendar), keeping its working-day length. */
-export function placeAt(task: Task, start: number, week: WorkWeek, direction = 1): Task {
-  const length = duration(task, week)
+/** Places a task at `start` (snapped onto the calendar), keeping its working-day length (or giving it `length`). */
+export function placeAt(task: Task, start: number, week: Calendar, direction = 1, length = duration(task, week)): Task {
   const s = snapWorkday(start, direction, week)
   const e = task.milestone ? s : addWorkdays(s, length - 1, week)
   const next = { ...task, start: fromDay(s), end: fromDay(e) }
@@ -131,7 +130,7 @@ export function placeAt(task: Task, start: number, week: WorkWeek, direction = 1
  * Moves a task by `days` calendar days and, for a parent, moves each of its
  * subtasks by the same number of working days so the group keeps its shape.
  */
-export function shiftTree(tasks: Task[], id: string, days: number, week: WorkWeek = 'all'): Task[] {
+export function shiftTree(tasks: Task[], id: string, days: number, week: Calendar = 'all'): Task[] {
   if (!days) return tasks
   const root = tasks.find((t) => t.id === id)
   if (!root) return tasks
@@ -146,7 +145,7 @@ export function shiftTree(tasks: Task[], id: string, days: number, week: WorkWee
 }
 
 /** Snaps every task onto working days, keeping its working-day length. */
-function normalize(tasks: Task[], week: WorkWeek): Task[] {
+function normalize(tasks: Task[], week: Calendar): Task[] {
   if (week === 'all') return tasks
   return tasks.map((t) => {
     const s = nextWorkday(toDay(t.start), week)
@@ -159,7 +158,7 @@ function normalize(tasks: Task[], week: WorkWeek): Task[] {
  * The earliest working day the successor may start on to satisfy one link.
  * Lag counts working days. A milestone counts as finishing on its own day.
  */
-export function earliestStart(pred: Task, succ: Task, dep: Pick<Dependency, 'type' | 'lag'>, week: WorkWeek = 'all'): number {
+export function earliestStart(pred: Task, succ: Task, dep: Pick<Dependency, 'type' | 'lag'>, week: Calendar = 'all'): number {
   const ps = toDay(pred.start)
   const pe = toDay(pred.end)
   const back = (finish: number) => addWorkdays(finish, -(Math.max(1, duration(succ, week)) - 1), week)
@@ -172,7 +171,7 @@ export function earliestStart(pred: Task, succ: Task, dep: Pick<Dependency, 'typ
 }
 
 /** How many calendar days the successor must move later to satisfy one link (0 if it already does). */
-export function requiredDelay(pred: Task, succ: Task, dep: Pick<Dependency, 'type' | 'lag'>, week: WorkWeek = 'all'): number {
+export function requiredDelay(pred: Task, succ: Task, dep: Pick<Dependency, 'type' | 'lag'>, week: Calendar = 'all'): number {
   return Math.max(0, earliestStart(pred, succ, dep, week) - toDay(succ.start))
 }
 
@@ -181,7 +180,7 @@ export function requiredDelay(pred: Task, succ: Task, dep: Pick<Dependency, 'typ
  * plus its parent's (a link to a parent applies to every subtask). Null when
  * nothing links to it.
  */
-export function linkedStart(tasks: Task[], task: Task, week: WorkWeek = 'all'): number | null {
+export function linkedStart(tasks: Task[], task: Task, week: Calendar = 'all'): number | null {
   const parent = task.parentId ? tasks.find((p) => p.id === task.parentId) : undefined
   let best: number | null = null
   for (const dep of [...task.deps, ...(parent?.deps ?? [])]) {
@@ -203,7 +202,7 @@ const isLeaf = (tasks: Task[], id: string) => !tasks.some((t) => t.parentId === 
  * pulled earlier. Tasks with no links stay where you put them, and parents
  * are rolled up from their subtasks.
  */
-export function schedule(input: Task[], week: WorkWeek = 'all'): Task[] {
+export function schedule(input: Task[], week: Calendar = 'all'): Task[] {
   let tasks = rollup(normalize(sanitize(input), week))
   // A pin only means something on a linked task.
   tasks = tasks.map((t) => (t.pin && linkedStart(tasks, t, week) === null ? withoutPin(t) : t))
@@ -237,7 +236,7 @@ export function withoutPin(task: Task): Task {
  * later, so a gap after a predecessor was set by hand. This pins those tasks
  * so upgrading doesn't move anything.
  */
-export function keepManualStarts(input: Task[], week: WorkWeek): Task[] {
+export function keepManualStarts(input: Task[], week: Calendar): Task[] {
   const tasks = rollup(normalize(sanitize(input), week))
   return tasks.map((t) => {
     if (!isLeaf(tasks, t.id)) return t
