@@ -373,7 +373,7 @@ describe('App', () => {
     const backup = { v: 1, current: 'x', projects: [{ id: 'x', name: 'Restored plan', key: 'RP', tasks: [], tickets: [] }] }
     await user.upload(screen.getByTestId('restore-input'), new File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' }))
     expect(await screen.findByText(/It holds 1 project: Restored plan/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Replace and restore' }))
+    await user.click(screen.getByRole('button', { name: 'Replace and open' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Restored plan' })).toBeInTheDocument()
   })
 

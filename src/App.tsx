@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { BackupDialog, BaselineDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { BaselineDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
@@ -16,13 +17,13 @@ import { TICKET_TYPES, ZOOMS } from './lib/types'
 import type { AppState, Project, Status, Task, Ticket, TicketType } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
+import { useDataFile } from './state/useDataFile'
 import { currentProject } from './state/reducer'
 
 type Dialog =
   | { kind: 'project'; isNew: boolean }
   | { kind: 'task'; task?: Task }
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
-  | { kind: 'backup' }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'restore'; data: AppState }
@@ -80,7 +81,7 @@ function newlyFinished(before: Project | undefined, after: Project | undefined):
     .filter((x) => x.open > 0)
 }
 
-export default function App({ initialState }: { initialState?: AppState }) {
+export default function App({ initialState, fileAccess }: { initialState?: AppState; fileAccess?: boolean }) {
   const [history, dispatch] = useReducer(historyReducer, initialState, (init) => initHistory(init ?? loadState() ?? seedState()))
   const state = history.present
   const [details, setDetails] = useState(initialDetails)
@@ -95,9 +96,11 @@ export default function App({ initialState }: { initialState?: AppState }) {
   const importInput = useRef<HTMLInputElement>(null)
   const warnedStorage = useRef(false)
   const project = currentProject(state)
+  const replaceAll = useCallback((data: AppState) => dispatch({ type: 'replaceAll', state: data }), [])
 
   const toast = useCallback((message: string, action?: ToastState['action']) => setToastMsg({ message, action }), [])
   const closeDialog = useCallback(() => setDialog(null), [])
+  const dataFile = useDataFile({ state, replaceAll, toast, supported: fileAccess })
 
   useEffect(() => {
     if (!toastMsg) return
@@ -210,14 +213,13 @@ export default function App({ initialState }: { initialState?: AppState }) {
         <button className="btn" onClick={() => setDialog({ kind: 'project', isNew: true })}>+ New project</button>
         {importButton}
         <div className="rail-foot">
-          <button className="btn ghost small" onClick={() => setDialog({ kind: 'backup' })}>Back up data</button>
-          <button className="btn ghost small" onClick={() => fileInput.current?.click()}>Restore</button>
+          <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />
           {!isOfflineCopy && (
             <a
               className="btn ghost small"
               href={`${import.meta.env.BASE_URL}project-management-central-offline.html`}
               download
-              title="One HTML file you can open with no internet. It keeps its own data, separate from this site: use Back up data and Restore to move projects between them."
+              title="One HTML file you can open with no internet. It keeps its own browser data, separate from this site: connect it to the same data file, or use Save and Open, to share projects between them."
             >Download offline copy</a>
           )}
           <input
@@ -240,6 +242,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
       </aside>
 
       <main className="main">
+        <ReminderBanner file={dataFile} />
         {!project ? (
           <div className="blank">
             <h2>Start your first project</h2>
@@ -411,7 +414,7 @@ export default function App({ initialState }: { initialState?: AppState }) {
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
-      {dialog?.kind === 'backup' && <BackupDialog state={state} onClose={closeDialog} toast={toast} />}
+      <ChooseDataDialog file={dataFile} />
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}
       {dialog?.kind === 'restore' && <RestoreDialog {...dialogProps} data={dialog.data} />}
       {toastMsg && (
