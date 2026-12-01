@@ -28,7 +28,7 @@ A personal project planner with a Gantt chart and a ticket board, built with Rea
 - **Ticket board.** Four columns (Backlog, To do, In progress, Done) with drag and drop, priorities, types, due dates with an overdue flag, and links to plan tasks. A task with tickets takes its % complete from the share of them that are done, and marking a task 100% offers to close the tickets still open on it. Filter the board by text, type, deliverable (a parent task covers its subtasks' tickets) and due date: overdue, this week, the next 14 days, none, or a date range.
 - **Ticket import.** Tickets come in from Excel or CSV with the plan import, or from Import on the Tickets tab. Use a Title column plus Status or Priority, and optionally Type, Due, Description and Deliverable. The Deliverable links each ticket to a plan task by its name, `Parent / Task`, or the task's ID number, and the preview lists any that don't match. Export to Excel includes a Tickets sheet in the same layout, so it works as a template.
 - **Risks and issues.** A register with a Type (risk or issue), impact (low, medium, high), likelihood as a percentage, and notes that wrap and grow the row. Click any column heading to sort by it, again to reverse, and a third time to go back to your own order. Drag a row by its ID to reorder it (dragging is off while the list is sorted). It's typed in like the plan: Enter moves down and adds a row at the end.
-- **Backup and restore.** Export everything to a JSON file and import it on another machine. Older backups are upgraded automatically.
+- **Save to a data file.** In Chrome and Edge, Connect data file links the app to a JSON file you pick or create, for example in a OneDrive, Google Drive or Dropbox folder, and every change saves there automatically (File System Access API). The file's handle is kept in IndexedDB, so after a browser restart it takes one click to reconnect. When the file and the browser hold different data, you choose which to keep. Safari, Firefox and phones get Save to file and Open file instead, and a reminder appears when a week of changes hasn't been saved to a file. The browser's own copy stays as a cache either way. Older files are upgraded automatically.
 - **Light and dark themes.** It follows your system setting and works at phone width.
 
 ## How it's built
@@ -52,7 +52,7 @@ src/
 
 ## Tests and CI
 
-Vitest with Testing Library covers the date math, the Gantt layout, backup parsing, the reducer, and the main user flows (adding tasks, creating and filtering tickets, two-step delete, restoring a backup). GitHub Actions runs lint, typecheck, tests and a production build on every pull request, and deploys `main` to GitHub Pages.
+Vitest with Testing Library covers the date math, the Gantt layout, backup parsing, the reducer, and the main user flows (adding tasks, creating and filtering tickets, two-step delete, restoring a backup, connecting, autosaving to and reconnecting a data file with an in-memory file handle). GitHub Actions runs lint, typecheck, tests and a production build on every pull request, and deploys `main` to GitHub Pages.
 
 ## Run it locally
 

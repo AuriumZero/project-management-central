@@ -275,62 +275,21 @@ export function TicketDialog({ project, ticket, status, dispatch, onClose, toast
   )
 }
 
-export function BackupDialog({ state, onClose, toast }: { state: AppState; onClose: () => void; toast: (m: string) => void }) {
-  const json = JSON.stringify(state, null, 2)
-  const fileName = `project-management-central-${fromDay(today())}.json`
-
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-    const a = Object.assign(document.createElement('a'), { href: url, download: fileName })
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 2000)
-  }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json)
-      toast('Backup copied')
-    } catch {
-      document.querySelector<HTMLTextAreaElement>('#backup-json')?.select()
-      toast('Press Ctrl+C or ⌘C to copy')
-    }
-  }
-
-  return (
-    <Modal
-      title="Back up your data"
-      onClose={onClose}
-      onSubmit={download}
-      footer={<>
-        <span className="note mono">{(json.length / 1024).toFixed(1)} KB</span>
-        <div className="r">
-          <button type="button" className="btn" onClick={copy}>Copy</button>
-          <button className="btn primary">Download {fileName}</button>
-        </div>
-      </>}
-    >
-      <p className="note">Your projects are saved in this browser only. Download a backup now and then, or to move your data to another computer, and use Restore there.</p>
-      <textarea id="backup-json" className="input mono backup" readOnly value={json} aria-label="Backup data" />
-    </Modal>
-  )
-}
-
 export function RestoreDialog({ data, dispatch, onClose, toast }: DialogBase & { data: AppState }) {
-  const restore = () => { dispatch({ type: 'replaceAll', state: data }); onClose(); toast('Backup restored') }
+  const restore = () => { dispatch({ type: 'replaceAll', state: data }); onClose(); toast('File opened') }
   const n = data.projects.length
   return (
     <Modal
-      title="Restore this backup?"
+      title="Open this file?"
       onClose={onClose}
       onSubmit={restore}
       footer={<div className="r">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary">Replace and restore</button>
+        <button className="btn primary">Replace and open</button>
       </div>}
     >
       <p>It holds {n} project{n === 1 ? '' : 's'}: {data.projects.map((p) => p.name).join(', ')}.</p>
-      <p className="note">Restoring replaces everything currently in this browser.</p>
+      <p className="note">Opening it replaces everything you have open now. Undo brings it back.</p>
     </Modal>
   )
 }

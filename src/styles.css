@@ -334,3 +334,24 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .due-range { display: inline-flex; gap: 6px; align-items: center }
 .input.deliverable { max-width: 220px }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px }
+
+/* Data file: where the data is saved */
+.datafile { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
+.df-status { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--muted) }
+.df-status > span:last-child { display: flex; flex-direction: column; min-width: 0 }
+.df-status.ok { color: var(--fg) }
+.df-status .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--bar-done) }
+.df-status.ok .dot { background: var(--accent) }
+.df-status.warn .dot { background: var(--today) }
+.df-status .dot.busy { background: var(--p-medium) }
+.df-name { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.df-actions { display: flex; flex-wrap: wrap; gap: 4px 8px }
+.df-actions .btn.ghost { padding-left: 0; padding-right: 0; margin-right: 6px }
+.datafile > .btn { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.mfoot .r { flex-wrap: wrap }
+.choose { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0; padding: 10px 12px; background: var(--sunk); border-radius: var(--r) }
+.choose dt { font-weight: 600 }
+.choose dd { margin: 0 }
+.reminder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--today); background: var(--surface); border-radius: var(--r) }
+.reminder .r { display: flex; gap: 8px }
+.newer { color: var(--accent); font-size: 12px; margin-left: 6px }
