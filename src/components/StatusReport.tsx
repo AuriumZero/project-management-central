@@ -39,14 +39,16 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const [summary, setSummary] = useState(() => loadSummary(project.id))
   const [tickets, setTickets] = useState(true)
   const [risks, setRisks] = useState(true)
+  const [people, setPeople] = useState(true)
+  const hasPeople = (project.stakeholders?.length ?? 0) > 0
   const output = useRef<HTMLTextAreaElement>(null)
 
   // A scope whose task was deleted falls back to the whole project.
   const scopeId = scopes.some((t) => t.id === scope) ? scope : ''
 
   const generated = useMemo(
-    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, risks: risks && project.risks.length > 0 }),
-    [project, scopeId, asOfDay, health, summary, tickets, risks],
+    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, risks: risks && project.risks.length > 0, stakeholders: people }),
+    [project, scopeId, asOfDay, health, summary, tickets, risks, people],
   )
   // The text can be touched up before copying; changing an option rebuilds it.
   const [text, setText] = useState(generated)
@@ -92,6 +94,9 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
         <fieldset className="field">
           <legend>Include</legend>
           <label className="report-check"><input type="checkbox" checked={tickets} onChange={(e) => setTickets(e.target.checked)} /> Open tickets</label>
+          <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
+            <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
+          </label>
           <label className="report-check" title={project.risks.length ? 'Every risk and issue in the log' : 'The risk log is empty'}>
             <input type="checkbox" checked={risks && project.risks.length > 0} disabled={!project.risks.length} onChange={(e) => setRisks(e.target.checked)} /> Risks and issues
           </label>

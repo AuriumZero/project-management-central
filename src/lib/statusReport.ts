@@ -32,6 +32,8 @@ export interface ReportOptions {
   lookahead?: number
   tickets?: boolean
   risks?: boolean
+  /** Who owns or is affected by the work in scope, from the stakeholder register. */
+  stakeholders?: boolean
 }
 
 /** Parent tasks a report can be scoped to, in plan order. */
@@ -242,6 +244,21 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     lines.push('', 'OPEN TICKETS')
     lines.push(open.length ? `${open.length} open: ${counts.join(', ')}` : 'No open tickets.')
     if (notable.length) lines.push(...notable.map((n) => `• ${n}`))
+  }
+
+  if (opts.stakeholders && project.stakeholders?.length) {
+    // A link to a parent covers its subtasks, so a subtask's parent counts too.
+    const inScope = new Map(tasks.map((t) => [t.id, t]))
+    const covers = (id: string) => inScope.has(id) || tasks.some((t) => t.parentId === id)
+    const names = (ids: string[]) => ids.filter(covers).map((id) => name(inScope.get(id) ?? project.tasks.find((t) => t.id === id)!))
+    const items = project.stakeholders.flatMap((st) => {
+      const owns = names(st.owns)
+      const affected = names(st.affectedBy.filter((id) => !st.owns.includes(id)))
+      if (!owns.length && !affected.length) return []
+      const parts = [owns.length && `owns ${owns.join(', ')}`, affected.length && `affected by ${affected.join(', ')}`].filter(Boolean)
+      return [`${st.name.trim() || 'Unnamed'}${st.role.trim() ? ` (${st.role.trim()})` : ''}: ${parts.join('; ')}`]
+    })
+    section('Stakeholders', items)
   }
 
   if (opts.risks) {

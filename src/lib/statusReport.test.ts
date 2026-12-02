@@ -104,3 +104,25 @@ describe('statusReport', () => {
     expect(statusReport(project([]), { scope: '', asOf })).toContain('There are no tasks in the plan yet.')
   })
 })
+
+describe('statusReport stakeholders', () => {
+  it('lists who owns or is affected by the work in scope', () => {
+    const p = project([
+      task('Pack', '2026-12-01', '2026-12-02', { parentId: 'Move' }),
+      task('Move', '2026-12-01', '2026-12-04'),
+      task('Unpack', '2026-12-03', '2026-12-04', { parentId: 'Move' }),
+      task('Party', '2026-12-10', '2026-12-10'),
+    ], {
+      stakeholders: [
+        { id: 's1', name: 'Dana', role: 'Facilities', contact: '', influence: 'high', interest: 'high', owns: ['Move'], affectedBy: ['Party'], notes: '' },
+        { id: 's2', name: 'Kim', role: '', contact: '', influence: 'low', interest: 'high', owns: [], affectedBy: ['Party'], notes: '' },
+      ],
+    })
+    const whole = statusReport(p, { scope: '', asOf, stakeholders: true })
+    expect(whole).toContain('STAKEHOLDERS\n• Dana (Facilities): owns Move; affected by Party\n• Kim: affected by Party')
+    const move = statusReport(p, { scope: 'Move', asOf, stakeholders: true })
+    expect(move).toContain('STAKEHOLDERS\n• Dana (Facilities): owns Move')
+    expect(move).not.toContain('Kim')
+    expect(statusReport(p, { scope: '', asOf })).not.toContain('STAKEHOLDERS')
+  })
+})
