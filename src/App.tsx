@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { BaselineDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { Dashboard } from './components/Dashboard'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
@@ -261,13 +262,14 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
             <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} />
             <div className="toolbar">
               <div className="tabs" role="tablist" aria-label="View">
+                <button role="tab" aria-selected={project.view === 'dashboard'} onClick={() => dispatch({ type: 'setView', view: 'dashboard' })}>Dashboard</button>
                 <button role="tab" aria-selected={project.view === 'gantt'} onClick={() => dispatch({ type: 'setView', view: 'gantt' })}>Plan &amp; Gantt</button>
                 <button role="tab" aria-selected={project.view === 'board'} onClick={() => dispatch({ type: 'setView', view: 'board' })}>Tickets</button>
                 <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>Risks &amp; issues</button>
                 <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
               </div>
               <div className="tools">
-                {project.view === 'board' ? (
+                {project.view === 'dashboard' ? null : project.view === 'board' ? (
                   <>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
@@ -342,7 +344,15 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 )}
               </div>
             </div>
-            {project.view === 'board' ? (
+            {project.view === 'dashboard' ? (
+              <Dashboard
+                project={project}
+                onOpenTask={(task) => setDialog({ kind: 'task', task })}
+                onOpenTicket={(ticket) => setDialog({ kind: 'ticket', ticket })}
+                onView={(view) => dispatch({ type: 'setView', view })}
+                onOverdueTickets={() => { setFilters({ ...NO_FILTERS, due: 'overdue' }); dispatch({ type: 'setView', view: 'board' }) }}
+              />
+            ) : project.view === 'board' ? (
               <>
               <div className="filters" role="search" aria-label="Ticket filters">
                 <input

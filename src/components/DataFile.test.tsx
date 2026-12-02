@@ -6,12 +6,13 @@ import { CHANGED_KEY, handleStore, SAVED_KEY, serialize, SNOOZE_KEY } from '../l
 import { seedState } from '../lib/storage'
 import type { AppState } from '../lib/types'
 import { fakeHandle } from '../test/fakeFile'
+import { seedOnPlan } from '../test/seed'
 
 type Fake = ReturnType<typeof fakeHandle>
 const w = window as unknown as { showSaveFilePicker?: () => Promise<Fake>; showOpenFilePicker?: () => Promise<Fake[]> }
 
 // Each call to seedState() makes new ids, so tests that need matching data share this one.
-let initial = seedState()
+let initial = seedOnPlan()
 
 function setup({ saveTo, openFrom, remembered }: { saveTo?: Fake; openFrom?: Fake; remembered?: Fake } = {}) {
   w.showSaveFilePicker = vi.fn(async () => saveTo ?? fakeHandle())
@@ -30,7 +31,7 @@ const other = (): AppState => ({
 })
 
 afterEach(() => {
-  initial = seedState()
+  initial = seedOnPlan()
   delete w.showSaveFilePicker
   delete w.showOpenFilePicker
   vi.restoreAllMocks()
@@ -141,7 +142,7 @@ describe('manual save (Safari, Firefox, phones)', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const user = userEvent.setup()
-    render(<App initialState={seedState()} />)
+    render(<App initialState={seedOnPlan()} />)
     expect(screen.queryByRole('button', { name: 'Connect data file' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save to file' }))
     expect(click).toHaveBeenCalled()
@@ -155,7 +156,7 @@ describe('backup reminder', () => {
     localStorage.setItem(SAVED_KEY, String(Date.now() - 9 * 86_400_000))
     localStorage.setItem(CHANGED_KEY, String(Date.now() - 3_600_000))
     const user = userEvent.setup()
-    render(<App initialState={seedState()} />)
+    render(<App initialState={seedOnPlan()} />)
     expect(screen.getByRole('note')).toHaveTextContent("It's been 9 days since your projects were saved to a file")
     await user.click(screen.getByRole('button', { name: 'Not now' }))
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
@@ -165,7 +166,7 @@ describe('backup reminder', () => {
   it('stays away when everything is saved', () => {
     localStorage.setItem(SAVED_KEY, String(Date.now() - 9 * 86_400_000))
     localStorage.setItem(CHANGED_KEY, String(Date.now() - 10 * 86_400_000))
-    render(<App initialState={seedState()} />)
+    render(<App initialState={seedOnPlan()} />)
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
   })
 })

@@ -5,10 +5,11 @@ import App from './App'
 import { addWorkdays } from './lib/calendar'
 import { fromDay, toDay, today } from './lib/dates'
 import { loadState, seedState, STORAGE_KEY } from './lib/storage'
+import { seedOnPlan } from './test/seed'
 
 const renderApp = () => {
   const user = userEvent.setup()
-  render(<App initialState={seedState()} />)
+  render(<App initialState={seedOnPlan()} />)
   return user
 }
 
@@ -20,6 +21,25 @@ describe('App', () => {
     // Row 0 is the whole project, rolled up from every task.
     expect(screen.getByLabelText('Project name')).toHaveValue('Website relaunch (example)')
     expect(screen.getByText('Open tickets').previousElementSibling).toHaveTextContent('6')
+  })
+
+  it('opens the sample on the dashboard, which links to the work behind it', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedState()} />)
+    expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true')
+    const status = screen.getByRole('region', { name: 'Overall status' })
+    expect(within(status).getByText(/^(On track|At risk|Off track)$/)).toBeInTheDocument()
+    const milestones = screen.getByRole('region', { name: 'Next milestones' })
+    expect(within(milestones).getByRole('button', { name: /Launch/ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /^Overdue tasks/ })).toBeInTheDocument()
+    const tickets = screen.getByRole('region', { name: /^Open tickets/ })
+    expect(within(tickets).getByRole('img')).toHaveAccessibleName(/to do/)
+    // A milestone opens in the task editor.
+    await user.click(within(milestones).getByRole('button', { name: /Launch/ }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(within(tickets).getByRole('button', { name: 'Open board' }))
+    expect(screen.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('adds a task as a new row with its name ready to type over', async () => {
@@ -217,7 +237,7 @@ describe('App', () => {
   it('highlights the critical path', async () => {
     // Which branch drives the finish depends on where weekends fall, so pin the sample to a Monday.
     const user = userEvent.setup()
-    render(<App initialState={seedState(toDay('2026-11-30'))} />)
+    render(<App initialState={seedOnPlan(toDay('2026-11-30'))} />)
     const bar = (name: string) => screen.getAllByTitle(new RegExp(`^${name}`)).find((el) => el.classList.contains('bar'))!
     expect(bar('Wireframes')).not.toHaveClass('crit')
     await user.click(screen.getByRole('button', { name: 'Critical path' }))

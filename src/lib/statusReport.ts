@@ -13,6 +13,9 @@ import type { Baseline, Project, Task, Ticket } from './types'
 
 export type Health = 'auto' | 'on-track' | 'at-risk' | 'off-track'
 
+/** Display names for each health. */
+export const HEALTH_NAMES: Record<Exclude<Health, 'auto'>, string> = { 'on-track': 'On track', 'at-risk': 'At risk', 'off-track': 'Off track' }
+
 export const HEALTHS: ReadonlyArray<readonly [Health, string]> = [
   ['auto', 'Work it out from the plan'],
   ['on-track', 'On track'],
@@ -57,9 +60,11 @@ export function currentScope(project: Project, asOf: number): string {
   return next?.id ?? ''
 }
 
-type Status = 'done' | 'overdue' | 'in progress' | 'not started'
+export type TaskState = 'done' | 'overdue' | 'in progress' | 'not started'
+type Status = TaskState
 
-function statusOf(t: Task, asOf: number): Status {
+/** Where a task stands on `asOf`: overdue once its finish has passed unfinished. */
+export function statusOf(t: Task, asOf: number): Status {
   if (t.progress >= 100) return 'done'
   if (toDay(t.end) < asOf) return 'overdue'
   if (t.progress > 0 || toDay(t.start) <= asOf) return 'in progress'
@@ -110,6 +115,44 @@ function pickHealth(slip: number | null, overdue: Task[], lateMilestones: Task[]
   return { health: 'on-track', why: slip === 0 ? 'on the baseline finish date' : 'nothing is past due' }
 }
 
+export type ScheduleHealth = {
+  health: Exclude<Health, 'auto'>
+  /** Why, in a few words, e.g. `2 tasks are past due`. */
+  why: string
+  /** Completion of the lowest-level tasks, weighted by length, 0–100. */
+  progress: number
+  start: number
+  end: number
+  /** The same tasks' baseline start and finish, or null without a baseline. */
+  baseline: [number, number] | null
+  /** Working days the finish moved from the baseline (positive is later), or null. */
+  slip: number | null
+  /** Unfinished lowest-level tasks whose finish has passed. */
+  overdue: Task[]
+  /** Unfinished milestones whose date has passed. */
+  lateMilestones: Task[]
+}
+
+/**
+ * How the project (or one parent task, by `scope`) is doing on `asOf`: on
+ * track, at risk or off track, judged from late milestones, slip from the
+ * baseline and past-due tasks. Null when there are no tasks.
+ */
+export function scheduleHealth(project: Project, asOf: number, scope = ''): ScheduleHealth | null {
+  const { tasks } = scopeTasks(project, scope)
+  const leaves = tasks.filter((t) => isLeaf(project.tasks, t))
+  if (!leaves.length) return null
+  const start = Math.min(...leaves.map((t) => toDay(t.start)))
+  const end = Math.max(...leaves.map((t) => toDay(t.end)))
+  // Compared like for like: leaves now against leaves then.
+  const baseline = baselineSpan(leaves, project.baseline) ?? baselineSpan(tasks, project.baseline)
+  const slip = baseline ? workdayOffset(baseline[1], end, calendarOf(project)) : null
+  const overdue = leaves.filter((t) => statusOf(t, asOf) === 'overdue')
+  const lateMilestones = tasks.filter((t) => t.milestone && statusOf(t, asOf) === 'overdue')
+  const { health, why } = pickHealth(slip, overdue, lateMilestones)
+  return { health, why, progress: weightedProgress(leaves), start, end, baseline, slip, overdue, lateMilestones }
+}
+
 const HEALTH_TEXT: Record<Exclude<Health, 'auto'>, string> = { 'on-track': 'ON TRACK', 'at-risk': 'AT RISK', 'off-track': 'OFF TRACK' }
 
 /** Builds the report text. */
@@ -143,20 +186,14 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     return lines.join('\n')
   }
 
-  const start = Math.min(...leaves.map((t) => toDay(t.start)))
-  const end = Math.max(...leaves.map((t) => toDay(t.end)))
-  // Compared like for like: leaves now against leaves then.
-  const was = baselineSpan(leaves, base) ?? baselineSpan(tasks, base)
-  const slip = was ? workdayOffset(was[1], end, cal) : null
-  const overdue = leaves.filter((t) => statusOf(t, asOf) === 'overdue')
+  const auto = scheduleHealth(project, asOf, opts.scope)!
+  const { start, end, slip, overdue, baseline: was } = auto
   const milestonesInScope = tasks.filter((t) => t.milestone)
-  const lateMilestones = milestonesInScope.filter((t) => statusOf(t, asOf) === 'overdue')
-  const auto = pickHealth(slip, overdue, lateMilestones)
   const chosen = opts.health && opts.health !== 'auto' ? opts.health : auto.health
 
   lines.push('')
   lines.push(`Overall: ${HEALTH_TEXT[chosen]}${opts.health && opts.health !== 'auto' ? '' : ` (${auto.why})`}`)
-  lines.push(`Progress: ${weightedProgress(leaves)}% complete`)
+  lines.push(`Progress: ${auto.progress}% complete`)
   lines.push(`Schedule: ${range(start, end)}${was ? ` (baseline ${range(was[0], was[1])}, ${formatVariance(slip!)})` : ''}`)
   if (base) lines.push(`Baseline saved: ${day(toDay(base.saved))}`)
 

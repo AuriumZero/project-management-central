@@ -6,11 +6,13 @@ A personal project planner with a Gantt chart and a ticket board, built with Rea
 
 **[Live demo](https://auriumzero.github.io/project-management-central/)**: it opens with a sample project, so you can try it right away.
 
+![Dashboard view](docs/dashboard.png)
 ![Gantt chart view](docs/gantt.png)
 ![Ticket board view](docs/board.png)
 
 ## Features
 
+- **Dashboard.** The Dashboard tab is a one-screen summary of a project (the sample opens on it): an overall status (on track, at risk or off track, with the reason, judged the same way as the status report), % complete, the finish date against the baseline, the next milestones, overdue tasks, what's due in the next two weeks, open tickets by column with the urgent and past-due ones named, and the top risks. Every item opens the task or ticket behind it.
 - **A plan that works like Microsoft Project.** The plan is an editable table next to the Gantt chart. You type names, start and finish dates, durations, predecessors, assignees and % complete straight into the grid. You can drag the divider to give the chart more room.
 - **Quick task entry.** + Task adds a blank row with the cursor in its name, and Tab goes straight on to Start, Days, Predecessors and Assignee, so you can type a plan without opening a dialog. Enter moves down a column like a spreadsheet (Shift+Enter moves up), and Enter on the last row adds another task, so you can type a whole list of tasks in one go.
 - **Drag to reorder.** Drag a row by its ID number to move it up or down. A summary task brings its subtasks with it, and a subtask can be dropped into a different summary task. With the ID focused, the up and down arrow keys move the row too.
