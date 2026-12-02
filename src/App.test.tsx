@@ -252,6 +252,27 @@ describe('App', () => {
     expect(localStorage.getItem('pmc.ui.flags')).toBe('0')
   })
 
+  it('has a Status column that keeps % complete in step', async () => {
+    const user = renderApp()
+    if (screen.queryByRole('button', { name: 'Show columns' })) await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    const status = screen.getByLabelText('Status of Front end') as HTMLSelectElement
+    expect(status).toHaveValue('scheduled')
+    await user.selectOptions(status, 'on-hold')
+    expect(screen.getByLabelText('Status of Front end')).toHaveValue('on-hold')
+    await user.selectOptions(screen.getByLabelText('Status of Front end'), 'complete')
+    expect(screen.getByLabelText('Percent complete for Front end')).toHaveValue(100)
+    await user.selectOptions(screen.getByLabelText('Status of Front end'), 'in-progress')
+    expect(screen.getByLabelText('Percent complete for Front end')).toHaveValue(0)
+    expect(screen.getByLabelText('Status of Front end')).toHaveValue('in-progress')
+    // Typing 100% completes it; the parent's status rolls up.
+    const pct = screen.getByLabelText('Percent complete for Stakeholder interviews')
+    expect(screen.getByLabelText('Status of Stakeholder interviews')).toHaveValue('complete')
+    expect(pct).toHaveValue(100)
+    const discovery = screen.getByDisplayValue('Discovery').closest<HTMLElement>('[role=row]')!
+    expect(within(discovery).getByText('Complete')).toBeInTheDocument()
+    expect(loadState()!.projects[0].tasks.find((t) => t.name === 'Front end')!.status).toBe('in-progress')
+  })
+
   it('highlights the critical path', async () => {
     // Which branch drives the finish depends on where weekends fall, so pin the sample to a Monday.
     const user = userEvent.setup()

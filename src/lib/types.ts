@@ -51,6 +51,12 @@ export interface Task {
    * later, but don't pull it earlier than this.
    */
   pin?: ISODate
+  /**
+   * A status set by hand that % complete can't show: started at 0%, or on
+   * hold. Ignored once the task is 100%. Other statuses come from the dates
+   * and % complete (see `workStatus`).
+   */
+  status?: 'in-progress' | 'on-hold'
 }
 
 export interface Ticket {

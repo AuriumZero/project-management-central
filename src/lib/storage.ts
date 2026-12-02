@@ -143,6 +143,7 @@ export function parseBackup(text: string): AppState | string {
         start: t.start as string,
         end: t.end as string,
         progress: Math.min(100, Math.max(0, Number(t.progress) || 0)),
+        ...((t.status === 'in-progress' || t.status === 'on-hold') && Number(t.progress) < 100 ? { status: t.status } : {}),
         deps: (Array.isArray(t.deps) ? t.deps : []).map(parseDependency).filter((d): d is Dependency => d !== null),
         parentId: str(t.parentId),
         assignee: str(t.assignee),

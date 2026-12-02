@@ -214,6 +214,7 @@ textarea.backup { min-height: 160px; font-size: 11px }
 .c-days { width: var(--c-days) }
 .c-preds { width: var(--c-preds) }
 .c-pct { width: var(--c-pct) }
+.c-status { width: var(--c-status) }
 .c-actions { width: var(--c-actions); justify-content: flex-end; gap: 1px; border-right: 0 !important }
 .g-name { border-bottom: 1px solid var(--sunk); background: var(--surface) }
 .g-name:hover, .g-name:focus-within { background: var(--sunk) }
@@ -453,3 +454,17 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .bar.overdue:not(.ms):not(.summary) { box-shadow: inset 0 0 0 1.5px var(--crit); background: repeating-linear-gradient(135deg, var(--crit-soft) 0 5px, var(--surface) 5px 9px) }
 .bar.ms.overdue { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--crit) }
 .bar.summary.overdue::after { border-right-color: var(--crit) }
+
+/* Task status */
+.wstatus { --ws: var(--muted); font-size: 12.5px; color: var(--fg) }
+select.wstatus { appearance: none; cursor: pointer; padding-left: 18px; background: radial-gradient(circle at 8px 50%, var(--ws) 0 3.5px, transparent 4px) }
+select.wstatus:focus { background: radial-gradient(circle at 8px 50%, var(--ws) 0 3.5px, transparent 4px), var(--surface) }
+span.wstatus { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted) }
+span.wstatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ws) }
+.wstatus.scheduled { --ws: var(--base) }
+.wstatus.not-started { --ws: var(--today) }
+.wstatus.in-progress { --ws: var(--p-medium) }
+.wstatus.on-hold { --ws: var(--p-high); }
+.wstatus.on-hold:not(span) { color: var(--p-high) }
+.wstatus.complete { --ws: var(--accent) }
+.wstatus.complete:not(span) { color: var(--muted) }

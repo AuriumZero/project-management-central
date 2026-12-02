@@ -11,6 +11,8 @@ import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { stakeholdersFor } from '../lib/stakeholders'
 import { makeId } from '../lib/storage'
+import { statusChoices, statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
+import type { WorkStatus } from '../lib/workStatus'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
 import type { AppState, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
 import type { SheetData } from '../lib/xlsxRead'
@@ -194,6 +196,16 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
         </Field>
         <Field label={<>Progress <output className="mono">{draft.progress}%</output></>}>
           <input type="range" min={0} max={100} step={5} value={draft.progress} disabled={hasKids} onChange={(e) => set('progress', Number(e.target.value))} />
+        </Field>
+        <Field label="Status">
+          <select
+            className="input"
+            value={workStatus(draft, today(), hasKids ? project.tasks : [])}
+            disabled={hasKids}
+            onChange={(e) => setDraft((d) => tidyStatus({ ...d, ...statusPatch(d, e.target.value as WorkStatus) }))}
+          >
+            {(hasKids ? WORK_STATUSES : statusChoices(draft, today())).map(([s, label]) => <option key={s} value={s}>{label}</option>)}
+          </select>
         </Field>
         <label className="field check">
           <input type="checkbox" checked={!!draft.milestone} disabled={hasKids} onChange={(e) => set('milestone', e.target.checked)} /> Milestone (single day)

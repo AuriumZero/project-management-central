@@ -1,3 +1,4 @@
+import { tidyStatus } from '../lib/workStatus'
 import { fromDay, toDay } from '../lib/dates'
 import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
 import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
@@ -85,7 +86,7 @@ function syncProgress(p: Project, taskIds: (string | undefined)[]): Project {
     const task = tasks.find((t) => t.id === id)
     if (!linked.length || !task) continue
     const progress = Math.round((linked.filter((t) => t.status === 'done').length * 100) / linked.length)
-    if (progress !== task.progress) tasks = tasks.map((t) => (t.id === id ? { ...t, progress } : t))
+    if (progress !== task.progress) tasks = tasks.map((t) => (t.id === id ? tidyStatus({ ...t, progress }) : t))
   }
   return tasks === p.tasks ? p : { ...p, tasks: schedule(tasks, calendarOf(p)) }
 }
@@ -173,7 +174,7 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'saveTask':
       return withTasks(state, (tasks, week) => {
-        const task: Task = { ...action.task, end: action.task.milestone ? action.task.start : action.task.end }
+        const task: Task = tidyStatus({ ...action.task, end: action.task.milestone ? action.task.start : action.task.end })
         const old = tasks.find((t) => t.id === task.id)
         if (action.successors) tasks = setSuccessors(tasks, task.id, action.successors)
         // A new subtask opens its parent so you can see it.
@@ -210,6 +211,7 @@ export function reducer(state: AppState, action: Action): AppState {
         if (days) next = { ...next, end: fromDay(addWorkdays(toDay(next.start), Math.max(1, days) - 1, week)) }
         if (next.milestone) next = { ...next, end: next.start }
         if (next.pin && start) next = { ...next, pin: next.start }
+        next = tidyStatus(next)
         return tasks.map((t) => (t.id === old.id ? next : t))
       })
 

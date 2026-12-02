@@ -33,6 +33,17 @@ describe('importing from Excel', () => {
     expect(result.risks.map(({ id: _id, ...r }) => r)).toEqual(project.risks.map(({ id: _id, ...r }) => r))
   })
 
+  it('reads a task Status column, and keeps On hold through an export', async () => {
+    const csv = 'Task,Start,Finish,Status,% Complete\nPrint,2026-10-01,2026-10-02,On hold,40\nPost,2026-10-01,2026-10-02,Done,\nPack,2026-10-01,2026-10-02,In progress,\nShip,2026-10-05,2026-10-06,Not started,'
+    const read = readPlan(readCsv(csv, 'Plan'), 'weekdays', todayDay)
+    expect(read.tasks.map((t) => [t.name, t.progress, t.status])).toEqual([
+      ['Print', 40, 'on-hold'], ['Post', 100, undefined], ['Pack', 0, 'in-progress'], ['Ship', 0, undefined],
+    ])
+    const project = { ...seedState(todayDay).projects[0], tasks: schedule(read.tasks, 'weekdays') }
+    const back = readPlan(await readWorkbook(planWorkbook(project, todayDay)), 'weekdays', todayDay)
+    expect(back.tasks.map((t) => t.status)).toEqual(['on-hold', undefined, 'in-progress', undefined])
+  })
+
   it('reads a Microsoft Project style sheet from a compressed workbook', async () => {
     const sheet = (rows: string[][]) =>
       `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.join('')}</row>`).join('')}</sheetData></worksheet>`

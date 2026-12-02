@@ -14,7 +14,7 @@ import { readTickets, TICKET_HEADINGS } from './importTickets'
 import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
-type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes'
+type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes' | 'status'
 type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'
 
 /**
@@ -38,6 +38,7 @@ const TASK_HEADINGS: [TaskField, string[]][] = [
   ['preds', ['predecessors', 'predecessor', 'pred', 'preds', 'dependson', 'dependencies']],
   ['milestone', ['milestone']],
   ['notes', ['notes', 'note', 'comments', 'comment', 'description', 'details']],
+  ['status', ['status', 'taskstatus', 'state']],
 ]
 
 const RISK_HEADINGS: [RiskField, string[]][] = [
@@ -244,11 +245,17 @@ function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, 
     if (milestone) end = start
     else if (end === null || end < start) end = addWorkdays(start, length - 1, week)
 
-    const progress = percentOf(at(cells, 'progress'))
+    const said = (at(cells, 'status')?.text ?? '').toLowerCase()
+    const done = /complete|done|finished|closed/.test(said) && !/not|in ?complete/.test(said)
+    const held = /hold|pause|blocked/.test(said)
+    const begun = !held && /progress|started|active|doing|under ?way/.test(said) && !/not/.test(said)
+    const progress = percentOf(at(cells, 'progress')) ?? (done ? 100 : null)
+    const status = (progress ?? 0) >= 100 ? undefined : held ? 'on-hold' as const : begun && !progress ? 'in-progress' as const : undefined
     const task: Task = {
       id, name, parentId,
       start: fromDay(start), end: fromDay(end),
       progress: milestone ? 0 : progress ?? 0,
+      ...(status ? { status } : {}),
       deps: [],
       assignee: at(cells, 'assignee')?.text ?? '',
       notes: at(cells, 'notes')?.text ?? '',
