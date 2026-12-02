@@ -491,3 +491,14 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 12px; color: var(--muted) }
 .keys .or { margin: 0 4px; font-size: 11px }
 @media (max-width: 560px) { .sc-group dl { grid-template-columns: 1fr } .sc-group dd { padding: 0 0 7px; border-top: 0 } }
+/* Risk close-out */
+.risk-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between }
+.risk-order { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted) }
+.risk-table td.r-actions { white-space: nowrap }
+.risk-table tr.closed td { background: var(--sunk) }
+.risk-table tr.closed .cell { color: var(--muted) }
+.closed-note { display: block; font-size: 12px; color: var(--accent); padding: 2px 6px 0 }
+.risk-empty { text-align: center; color: var(--muted); padding: 20px !important }
+.risk-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.risk-history li { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--sunk); font-size: 13px }
+.risk-history .mono { color: var(--muted); font-size: 12px }

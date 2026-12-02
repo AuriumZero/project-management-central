@@ -300,7 +300,7 @@ export function statusReport(project: Project, opts: ReportOptions): string {
 
   if (opts.risks) {
     const score = (r: Project['risks'][number]) => ({ low: 1, medium: 2, high: 3 })[r.impact] * r.likelihood
-    section('Risks and issues', [...project.risks].sort((a, b) => score(b) - score(a)).map((r) => {
+    section('Risks and issues', project.risks.filter((r) => !r.closed).sort((a, b) => score(b) - score(a)).map((r) => {
       const what = r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`
       return `${r.name.trim() || 'Untitled'} (${what}, ${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
     }), 'None logged.')

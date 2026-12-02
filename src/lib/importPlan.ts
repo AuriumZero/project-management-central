@@ -16,7 +16,7 @@ import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
 type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes' | 'status'
-type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'
+type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes' | 'status' | 'closed' | 'resolution'
 
 /**
  * Accepted headings for each column, compared without case, spaces or
@@ -48,6 +48,9 @@ const RISK_HEADINGS: [RiskField, string[]][] = [
   ['impact', ['impact', 'severity', 'consequence']],
   ['likelihood', ['likelihood', 'probability', 'possibility', 'chance']],
   ['notes', ['notes', 'note', 'mitigation', 'mitigationplan', 'response', 'actions', 'comments', 'comment', 'description', 'details']],
+  ['status', ['status', 'state', 'openclosed']],
+  ['closed', ['closed', 'closedon', 'dateclosed', 'closeddate', 'closedate']],
+  ['resolution', ['resolution', 'outcome', 'closurenote', 'howresolved']],
 ]
 
 /** `% Complete` → `percentcomplete`; a note in brackets such as `Impact (1-5)` is dropped. */
@@ -314,6 +317,16 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
   const scores = rows.map((cells) => at(cells, 'impact')?.num).filter((n): n is number => n !== undefined)
   const outOf5 = scores.some((n) => n > 3)
 
+  // Closed when a Status says so or a Closed date is filled in.
+  const closedFields = (cells: (SheetCell | undefined)[]): Partial<Risk> => {
+    const status = (at(cells, 'status')?.text ?? '').toLowerCase()
+    const on = dayOf(at(cells, 'closed'))
+    const closed = /closed|resolved|done|retired/.test(status) || (on !== null && !/open|active/.test(status))
+    if (!closed) return {}
+    const resolution = at(cells, 'resolution')?.text.trim()
+    return { closed: fromDay(on ?? today()), ...(resolution ? { resolution } : {}) }
+  }
+
   return rows.map((cells) => {
     const kind = /issue/i.test(at(cells, 'kind')?.text ?? '') ? 'issue' : 'risk'
     const impactCell = at(cells, 'impact')
@@ -334,6 +347,7 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
       impact,
       likelihood: likelihood ?? (kind === 'issue' ? 100 : 50),
       notes: at(cells, 'notes')?.text ?? '',
+      ...closedFields(cells),
     }
   })
 }

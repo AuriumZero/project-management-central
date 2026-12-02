@@ -1,3 +1,4 @@
+import { closeRisk, editRisk, reopenRisk } from '../lib/riskHistory'
 import { tidyStatus } from '../lib/workStatus'
 import { fromDay, toDay } from '../lib/dates'
 import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
@@ -34,7 +35,10 @@ export type Action =
   /** Drops a start set by hand so the task follows its predecessors again. */
   | { type: 'unpinTask'; id: string }
   | { type: 'addRisk'; risk: Risk }
-  | { type: 'updateRisk'; id: string; patch: Partial<Omit<Risk, 'id'>> }
+  /** `on` (today) records the edit in the risk's history; pastes and imports leave it out. */
+  | { type: 'updateRisk'; id: string; patch: Partial<Omit<Risk, 'id'>>; on?: string }
+  | { type: 'closeRisk'; id: string; on: string; resolution: string }
+  | { type: 'reopenRisk'; id: string; on: string }
   | { type: 'deleteRisk'; id: string }
   | { type: 'reorderRisk'; id: string; before: string | null }
   /** Adds a stakeholder, or replaces the one with the same id. */
@@ -350,7 +354,13 @@ export function reducer(state: AppState, action: Action): AppState {
       return withCurrent(state, (p) => ({ ...p, risks: [...p.risks, action.risk] }))
 
     case 'updateRisk':
-      return withCurrent(state, (p) => ({ ...p, risks: p.risks.map((r) => (r.id === action.id ? { ...r, ...action.patch } : r)) }))
+      return withCurrent(state, (p) => ({ ...p, risks: p.risks.map((r) => (r.id === action.id ? editRisk(r, action.patch, action.on) : r)) }))
+
+    case 'closeRisk':
+      return withCurrent(state, (p) => ({ ...p, risks: p.risks.map((r) => (r.id === action.id ? closeRisk(r, action.on, action.resolution) : r)) }))
+
+    case 'reopenRisk':
+      return withCurrent(state, (p) => ({ ...p, risks: p.risks.map((r) => (r.id === action.id ? reopenRisk(r, action.on) : r)) }))
 
     case 'reorderRisk':
       return withCurrent(state, (p) => {

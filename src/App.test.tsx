@@ -315,6 +315,31 @@ describe('App', () => {
     expect(loadState()!.projects[0].tasks.find((t) => t.name === 'Front end')!.status).toBe('in-progress')
   })
 
+  it('closes out a risk, keeping it and its history, and sorts by type, impact and likelihood', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: /Risks/ }))
+    const names = () => screen.getAllByLabelText(/^Risk \d+$/).map((el) => (el as HTMLInputElement).value)
+    await user.selectOptions(screen.getByLabelText('Impact of Old blog URLs break on launch'), 'high')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'triage')
+    expect(names()).toEqual(['Front-end developer on leave for a week in October', 'Content owners are slow to sign off copy', 'Old blog URLs break on launch'])
+
+    await user.click(screen.getByRole('button', { name: 'Close Old blog URLs break on launch' }))
+    const dialog = screen.getByRole('dialog', { name: 'Close risk' })
+    await user.type(within(dialog).getByLabelText('Resolution'), 'Redirect map tested')
+    await user.click(within(dialog).getByRole('button', { name: 'Close it' }))
+    expect(names()).not.toContain('Old blog URLs break on launch')
+    await user.click(screen.getByRole('button', { name: 'Closed 1' }))
+    expect(names()).toEqual(['Old blog URLs break on launch'])
+    expect(screen.getByText(/^Closed .*: Redirect map tested$/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'History of Old blog URLs break on launch' }))
+    const history = screen.getByRole('dialog', { name: /^History of R2/ })
+    expect(within(history).getByText('Impact: Medium → High')).toBeInTheDocument()
+    expect(within(history).getByText('Closed: Redirect map tested')).toBeInTheDocument()
+    await user.click(within(history).getByRole('button', { name: 'Reopen' }))
+    expect(loadState()!.projects[0].risks[1]).not.toHaveProperty('closed')
+  })
+
   it('highlights the critical path', async () => {
     // Which branch drives the finish depends on where weekends fall, so pin the sample to a Monday.
     const user = userEvent.setup()

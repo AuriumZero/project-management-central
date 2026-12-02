@@ -45,6 +45,13 @@ describe('importing from Excel', () => {
     expect(back.tasks.map((t) => t.status)).toEqual(['on-hold', undefined, 'in-progress', 'not-started'])
   })
 
+  it('keeps closed risks closed through an export, with their resolution', async () => {
+    const project = seedState(todayDay).projects[0]
+    project.risks[1] = { ...project.risks[1], closed: '2026-09-28', resolution: 'Redirects tested' }
+    const back = readPlan(await readWorkbook(planWorkbook(project, todayDay)), project.workWeek, todayDay)
+    expect(back.risks.map((r) => [r.closed, r.resolution])).toEqual([[undefined, undefined], ['2026-09-28', 'Redirects tested'], [undefined, undefined]])
+  })
+
   it('reads a Microsoft Project style sheet from a compressed workbook', async () => {
     const sheet = (rows: string[][]) =>
       `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.join('')}</row>`).join('')}</sheetData></worksheet>`

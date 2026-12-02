@@ -50,6 +50,7 @@ const STYLES = {
   riskText: { underline: C.line, valign: 'top', wrap: true },
   riskNum: { underline: C.line, valign: 'top', align: 'center' },
   riskPct: { underline: C.line, valign: 'top', align: 'center', numFmt: '0%' },
+  riskDate: { underline: C.line, valign: 'top', align: 'center', numFmt: DATE },
   impactLow: { bold: true, color: '#64748b', underline: C.line, valign: 'top', align: 'center' },
   impactMedium: { bold: true, color: '#c2410c', underline: C.line, valign: 'top', align: 'center' },
   impactHigh: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center' },
@@ -205,11 +206,11 @@ function risksSheet(project: Project): Sheet {
   const impact = { low: 'impactLow', medium: 'impactMedium', high: 'impactHigh' } as const
   return {
     name: 'Risks & issues',
-    cols: [6, 40, 10, 10, 12, 70],
+    cols: [6, 40, 10, 10, 12, 70, 10, 13, 40],
     freeze: { rows: 1, cols: 0 },
-    autoFilter: `A1:F${project.risks.length + 1}`,
+    autoFilter: `A1:I${project.risks.length + 1}`,
     rows: [
-      ['ID', 'Risk or issue', 'Type', 'Impact', 'Likelihood', 'Notes'].map((h, i) => cell(h, i >= 2 && i <= 4 ? 'headCenter' : 'head')),
+      ['ID', 'Risk or issue', 'Type', 'Impact', 'Likelihood', 'Notes', 'Status', 'Closed', 'Resolution'].map((h, i) => cell(h, (i >= 2 && i <= 4) || i === 6 || i === 7 ? 'headCenter' : 'head')),
       ...project.risks.map((r, i) => [
         cell(`R${i + 1}`, 'riskNum'),
         cell(r.name, 'riskText'),
@@ -217,6 +218,9 @@ function risksSheet(project: Project): Sheet {
         cell(IMPACTS.find(([v]) => v === r.impact)?.[1] ?? r.impact, impact[r.impact]),
         cell(r.likelihood / 100, 'riskPct'),
         cell(r.notes, 'riskText'),
+        cell(r.closed ? 'Closed' : 'Open', 'riskNum'),
+        r.closed ? cell(excelDate(toDay(r.closed)), 'riskDate') : cell('', 'riskNum'),
+        cell(r.resolution ?? '', 'riskText'),
       ]),
     ],
   }
