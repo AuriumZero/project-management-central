@@ -72,7 +72,7 @@ export function seedState(todayDay = today()): AppState {
     projects: [{
       id: 'p1', name: 'Website relaunch (example)', key: 'WEB',
       description: 'Sample project to show how plans, the Gantt chart and tickets fit together. Edit it or delete it.',
-      tasks, tickets, risks, seq: 7, view: 'gantt', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders,
+      tasks, tickets, risks, seq: 7, view: 'dashboard', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders,
     }],
   }
 }
@@ -197,7 +197,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
