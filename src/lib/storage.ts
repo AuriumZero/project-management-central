@@ -4,7 +4,8 @@ import type { CustomHoliday } from './calendar'
 import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
-import type { AppState, Baseline, Dependency, Project, Risk, Task, Ticket } from './types'
+import { keepLinks } from './stakeholders'
+import type { AppState, Baseline, Dependency, Project, Risk, Stakeholder, Task, Ticket } from './types'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
 export const STORAGE_KEY = 'pmc.v1'
@@ -57,13 +58,21 @@ export function seedState(todayDay = today()): AppState {
     risk('Old blog URLs break on launch', 'medium', 40, 'Redirect map is in ticket WEB-5.'),
     risk('Front-end developer on leave for a week in October', 'medium', 100, 'Already confirmed, so this is an issue. Alex covers code review.'),
   ]
+  const person = (name: string, role: string, influence: Stakeholder['influence'], interest: Stakeholder['interest'], owns: string[], affectedBy: string[], notes = ''): Stakeholder =>
+    ({ id: makeId(), name, role, contact: '', influence, interest, owns: owns.map((k) => id[k]), affectedBy: affectedBy.map((k) => id[k]), notes })
+  const stakeholders: Stakeholder[] = [
+    person('Morgan Reyes', 'Marketing director (sponsor)', 'high', 'high', ['launch'], ['design', 'build'], 'Signs off the launch date. Wants a weekly update.'),
+    person('Casey Okafor', 'Head of content', 'medium', 'high', ['content'], ['requirements', 'launch'], 'Content owners report to Casey.'),
+    person('Customer support team', 'Answers customer questions', 'low', 'high', [], ['qa', 'launch'], 'Needs a week\'s notice of launch to update help articles.'),
+    person('IT operations', 'Hosting and DNS', 'high', 'low', ['qa'], ['launch']),
+  ]
   return {
     v: 3,
     current: 'p1',
     projects: [{
       id: 'p1', name: 'Website relaunch (example)', key: 'WEB',
       description: 'Sample project to show how plans, the Gantt chart and tickets fit together. Edit it or delete it.',
-      tasks, tickets, risks, seq: 7, view: 'gantt', zoom: 'day', workWeek: 'weekdays', baseline,
+      tasks, tickets, risks, seq: 7, view: 'gantt', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders,
     }],
   }
 }
@@ -164,6 +173,19 @@ export function parseBackup(text: string): AppState | string {
       likelihood: Math.min(100, Math.max(0, Math.round(Number(r.likelihood) || 0))),
       notes: str(r.notes),
     }))
+    const ids = (value: unknown) => (Array.isArray(value) ? value : []).filter((x): x is string => typeof x === 'string')
+    // Files saved before the register existed have none, and links to deleted tasks are dropped.
+    const stakeholders: Stakeholder[] = (Array.isArray(p.stakeholders) ? p.stakeholders : []).filter(isObj).map((s) => keepLinks({
+      id: str(s.id, makeId()),
+      name: str(s.name, 'Unnamed stakeholder'),
+      role: str(s.role),
+      contact: str(s.contact),
+      influence: oneOf(IMPACTS.map(([i]) => i), s.influence, 'medium'),
+      interest: oneOf(IMPACTS.map(([i]) => i), s.interest, 'medium'),
+      owns: ids(s.owns),
+      affectedBy: ids(s.affectedBy),
+      notes: str(s.notes),
+    }, taskIds))
     return {
       id: str(p.id, makeId()),
       name: str(p.name, 'Untitled project'),
@@ -175,12 +197,13 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'board' || p.view === 'risks' ? p.view : 'gantt',
+      view: p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
       ...(customHolidays.length ? { customHolidays } : {}),
       ...(baseline ? { baseline } : {}),
+      ...(stakeholders.length ? { stakeholders } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
