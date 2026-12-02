@@ -215,7 +215,9 @@ describe('App', () => {
   })
 
   it('highlights the critical path', async () => {
-    const user = renderApp()
+    // Which branch drives the finish depends on where weekends fall, so pin the sample to a Monday.
+    const user = userEvent.setup()
+    render(<App initialState={seedState(toDay('2026-11-30'))} />)
     const bar = (name: string) => screen.getAllByTitle(new RegExp(`^${name}`)).find((el) => el.classList.contains('bar'))!
     expect(bar('Wireframes')).not.toHaveClass('crit')
     await user.click(screen.getByRole('button', { name: 'Critical path' }))

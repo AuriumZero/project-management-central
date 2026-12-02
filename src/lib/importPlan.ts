@@ -199,7 +199,8 @@ function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, 
     const type = norm(at(cells, 'type')?.text ?? '')
     const idText = at(cells, 'id')?.text.trim() ?? ''
     // Row 0 of this app's export is the project itself.
-    if (type === 'project' || (idText === '0' && !tasks.length)) {
+    const level0 = at(cells, 'level')?.text.trim() === '0' || at(cells, 'wbs')?.text.trim() === '0'
+    if (type === 'project' || type === 'projectsummary' || ((idText === '0' || level0) && !tasks.length)) {
       result.project = { name, description: at(cells, 'notes')?.text ?? '' }
       continue
     }

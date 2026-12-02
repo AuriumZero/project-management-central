@@ -68,6 +68,17 @@ describe('importing from Excel', () => {
     ])
   })
 
+  it('treats an outline level 0 or WBS 0 first row as the project, not a task', () => {
+    for (const csv of [
+      'Outline Level,Name,Start,Finish\n0,Kitchen,10/5/2026,10/9/2026\n1,Demolition,10/5/2026,10/6/2026\n',
+      'WBS,Name,Start,Finish\n0,Kitchen,10/5/2026,10/9/2026\n1,Demolition,10/5/2026,10/6/2026\n',
+    ]) {
+      const result = readPlan(readCsv(csv, 'x'), 'weekdays', todayDay)
+      expect(result.project?.name).toBe('Kitchen')
+      expect(result.tasks.map((t) => t.name)).toEqual(['Demolition'])
+    }
+  })
+
   it('reads a plain CSV with a phase column and loose headings', () => {
     const csv = 'Phase,Activity,Begin,Due,Owner,Comments\r\nPlanning,Book venue,10/5/2026,10/9/2026,Ana,"Call first, then email"\r\nPlanning,Send invites,,,Ben,\r\n'
     const { tasks } = readPlan(readCsv(csv, 'party'), 'weekdays', todayDay)
