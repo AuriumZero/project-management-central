@@ -5,6 +5,7 @@ import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/Da
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
+import { ShortcutsDialog } from './components/Shortcuts'
 import { StatusReportDialog } from './components/StatusReport'
 import { StakeholderDialog, StakeholderRegister } from './components/StakeholderRegister'
 import type { RiskLogHandle } from './components/RiskLog'
@@ -14,10 +15,12 @@ import type { DueFilter, TicketFilters } from './components/TicketBoard'
 import type { WorkWeek } from './lib/calendar'
 import { formatDay } from './lib/dates'
 import { projectStats } from './lib/schedule'
+import { applyTheme, loadTheme, saveTheme, shownTheme, THEMES } from './lib/theme'
+import type { Theme } from './lib/theme'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
-import type { AppState, Project, Stakeholder, Status, Task, Ticket, TicketType } from './lib/types'
+import type { AppState, Project, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -31,8 +34,16 @@ type Dialog =
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'report' }
+  | { kind: 'shortcuts' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
+
+/** Tab order, for the 1–5 shortcuts. */
+const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders']
+
+/** Whether a key press belongs to a field or dialog rather than to the app. */
+const typingIn = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [role=dialog]'))
 
 /** True in the downloaded single-file copy, which is opened from disk. */
 const isOfflineCopy = typeof location !== 'undefined' && location.protocol === 'file:'
@@ -96,6 +107,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   const [critical, setCritical] = usePref('pmc.ui.critical', false)
   const [showBaseline, setShowBaseline] = usePref('pmc.ui.baseline', true)
   const [flags, setFlags] = usePref('pmc.ui.flags', true)
+  const [theme, setTheme] = useState<Theme>(loadTheme)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -142,14 +154,47 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
     try { localStorage.setItem(DETAILS_KEY, details ? '1' : '0') } catch { /* not critical */ }
   }, [details])
 
-  // Ctrl/⌘+Z and Ctrl/⌘+Shift+Z, except while typing in a field.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return
-      if ((e.target as HTMLElement).closest('input, textarea, select, [role=dialog]')) return
+    applyTheme(theme)
+    saveTheme(theme)
+  }, [theme])
+
+  // Keyboard shortcuts, listed in the Keyboard shortcuts dialog. None of them
+  // fire while typing in a field or with a dialog open.
+  const onShortcut = useRef<(e: KeyboardEvent) => void>(() => {})
+  onShortcut.current = (e: KeyboardEvent) => {
+    if (typingIn(e.target) || dialog) return
+    const key = e.key.toLowerCase()
+    if (e.ctrlKey || e.metaKey) {
+      if (e.altKey || (key !== 'z' && key !== 'y')) return
       e.preventDefault()
-      dispatch({ type: e.shiftKey ? 'redo' : 'undo' })
+      dispatch({ type: key === 'y' || e.shiftKey ? 'redo' : 'undo' })
+      return
     }
+    if (e.altKey) return
+    const act = (run: () => void) => { e.preventDefault(); run() }
+    if (e.key === '?') return act(() => setDialog({ kind: 'shortcuts' }))
+    if (key === 'd') return act(() => setTheme((t) => (shownTheme(t) === 'dark' ? 'light' : 'dark')))
+    if (e.key === '[' || e.key === ']') {
+      const i = state.projects.findIndex((p) => p === project)
+      const next = state.projects[i + (e.key === ']' ? 1 : -1)]
+      if (next) act(() => selectProject(next.id))
+      return
+    }
+    if (!project) return
+    const view = /^[1-5]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
+    if (view) return act(() => dispatch({ type: 'setView', view }))
+    if (key === 'r') return act(() => setDialog({ kind: 'report' }))
+    if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
+    if (key === 'n') {
+      if (project.view === 'gantt') act(() => gantt.current?.addTask())
+      else if (project.view === 'board') act(() => setDialog({ kind: 'ticket' }))
+      else if (project.view === 'risks') act(() => risks.current?.addRisk())
+      else if (project.view === 'stakeholders') act(() => setDialog({ kind: 'stakeholder' }))
+    }
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onShortcut.current(e)
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
@@ -219,6 +264,14 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
         <button className="btn" onClick={() => setDialog({ kind: 'project', isNew: true })}>+ New project</button>
         {importButton}
         <div className="rail-foot">
+          <div className="rail-prefs">
+            <div className="seg" role="group" aria-label="Theme">
+              {THEMES.map(([t, label]) => (
+                <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)} title={t === 'system' ? 'Follow your system setting' : `${label} theme (D switches)`}>{label}</button>
+              ))}
+            </div>
+            <button className="btn ghost small" onClick={() => setDialog({ kind: 'shortcuts' })} title="Keyboard shortcuts (?)" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
+          </div>
           <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />
           {!isOfflineCopy && (
             <a
@@ -446,6 +499,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
+      {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
