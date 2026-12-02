@@ -4,6 +4,7 @@ import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/Da
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
+import { StakeholderDialog, StakeholderRegister } from './components/StakeholderRegister'
 import type { RiskLogHandle } from './components/RiskLog'
 import { TicketBoard } from './components/TicketBoard'
 import { isFiltered, NO_FILTERS } from './components/TicketBoard'
@@ -14,7 +15,7 @@ import { projectStats } from './lib/schedule'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
-import type { AppState, Project, Status, Task, Ticket, TicketType } from './lib/types'
+import type { AppState, Project, Stakeholder, Status, Task, Ticket, TicketType } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -24,6 +25,7 @@ type Dialog =
   | { kind: 'project'; isNew: boolean }
   | { kind: 'task'; task?: Task }
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
+  | { kind: 'stakeholder'; stakeholder?: Stakeholder }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'restore'; data: AppState }
@@ -260,12 +262,22 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 <button role="tab" aria-selected={project.view === 'gantt'} onClick={() => dispatch({ type: 'setView', view: 'gantt' })}>Plan &amp; Gantt</button>
                 <button role="tab" aria-selected={project.view === 'board'} onClick={() => dispatch({ type: 'setView', view: 'board' })}>Tickets</button>
                 <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>Risks &amp; issues</button>
+                <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
               </div>
               <div className="tools">
                 {project.view === 'board' ? (
                   <>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
+                  </>
+                ) : project.view === 'stakeholders' ? (
+                  <>
+                    <div className="seg" role="group" aria-label="History">
+                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
+                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
+                    </div>
+                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length && !project.stakeholders?.length} title="Download the plan, Gantt chart, risk log and stakeholder register as an Excel file">Export to Excel</button>
+                    <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
                   </>
                 ) : project.view === 'risks' ? (
                   <>
@@ -391,6 +403,8 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 onNew={(status) => setDialog({ kind: 'ticket', status })}
               />
               </>
+            ) : project.view === 'stakeholders' ? (
+              <StakeholderRegister project={project} onEdit={(stakeholder) => setDialog({ kind: 'stakeholder', stakeholder })} />
             ) : project.view === 'risks' ? (
               <RiskLog ref={risks} project={project} dispatch={dispatch} toast={toast} />
             ) : (
@@ -413,6 +427,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
+      {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       <ChooseDataDialog file={dataFile} />
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}

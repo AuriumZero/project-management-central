@@ -255,6 +255,30 @@ describe('App', () => {
     expect(saved.projects[0].tickets.filter((t: { taskId: string }) => t.taskId === wireframes.id).map((t: { status: string }) => t.status)).toEqual(['done', 'done'])
   })
 
+  it('keeps a stakeholder register showing who is affected by each task', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: 'Stakeholders' }))
+    const table = screen.getByRole('table', { name: 'Stakeholder register' })
+    expect(within(table).getByRole('button', { name: 'Morgan Reyes' })).toBeInTheDocument()
+    expect(within(table).getAllByText('Manage closely').length).toBeGreaterThan(0)
+
+    await user.selectOptions(screen.getByLabelText('Impacted by'), screen.getByRole('option', { name: /Content migration/ }))
+    expect(screen.getByRole('status')).toHaveTextContent('Casey Okafor (owner)')
+    expect(within(table).queryByRole('button', { name: 'Customer support team' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+
+    await user.click(screen.getByRole('button', { name: '+ Stakeholder' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'Legal team')
+    await user.click(within(within(dialog).getByRole('group', { name: 'Owns' })).getByLabelText(/Launch/))
+    await user.click(within(within(dialog).getByRole('group', { name: 'Affected by' })).getByLabelText(/Launch/))
+    await user.click(within(dialog).getByRole('button', { name: 'Add stakeholder' }))
+    const saved = loadState()!.projects[0].stakeholders!.find((s) => s.name === 'Legal team')!
+    // Ticking Affected by moved Launch out of Owns.
+    expect(saved.owns).toEqual([])
+    expect(saved.affectedBy).toHaveLength(1)
+  })
+
   it('links to the offline copy next to the app', () => {
     renderApp()
     expect(screen.getByRole('link', { name: 'Download offline copy' })).toHaveAttribute('href', expect.stringMatching(/\/project-management-central-offline\.html$/))
