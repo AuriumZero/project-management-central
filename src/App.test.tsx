@@ -427,6 +427,29 @@ describe('App', () => {
     expect(saved.affectedBy).toHaveLength(1)
   })
 
+  it('sorts stakeholders by influence and interest, and takes free-text entries', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: 'Stakeholders' }))
+    const table = screen.getByRole('table', { name: 'Stakeholder register' })
+    const order = () => within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('.sh-name')?.textContent)
+    await user.click(within(table).getByRole('button', { name: /^Interest/ }))
+    expect(order()).toEqual(['Morgan Reyes', 'Casey Okafor', 'Customer support team', 'IT operations'])
+    await user.click(within(table).getByRole('button', { name: /^Influence/ }))
+    expect(order()[0]).toBe('Morgan Reyes')
+    expect(order().at(-1)).toBe('Customer support team')
+
+    await user.click(within(table).getByRole('button', { name: 'IT operations' }))
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Owns: other, not plan tasks'), 'Web hosting contract{Enter}DNS records')
+    await user.type(within(dialog).getByLabelText('Affected by: other, not plan tasks'), 'Security policy')
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(table).getByText('Web hosting contract')).toBeInTheDocument()
+    expect(within(table).getByText('Security policy')).toBeInTheDocument()
+    const saved = loadState()!.projects[0].stakeholders!.find((s) => s.name === 'IT operations')!
+    expect(saved.ownsOther).toEqual(['Web hosting contract', 'DNS records'])
+    expect(saved.affectedOther).toEqual(['Security policy'])
+  })
+
   it('links to the offline copy next to the app', () => {
     renderApp()
     expect(screen.getByRole('link', { name: 'Download offline copy' })).toHaveAttribute('href', expect.stringMatching(/\/project-management-central-offline\.html$/))

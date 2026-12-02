@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toDay } from './dates'
-import { engagement, impactSummary, keepLinks, stakeholderItems, stakeholdersFor } from './stakeholders'
+import { cleanOther, engagement, impactSummary, keepLinks, sortStakeholders, stakeholderItems, stakeholdersFor, withOther } from './stakeholders'
 import { parseBackup, seedState } from './storage'
 import type { Project, Stakeholder } from './types'
 import { reducer } from '../state/reducer'
@@ -105,5 +105,47 @@ describe('reducer', () => {
     expect(person(p, 'Morgan Reyes').affectedBy).toEqual([byName(p, 'Design').id])
     expect(person(p, 'IT operations').owns).toEqual([])
     expect(person(p, 'Casey Okafor').owns).toEqual([])
+  })
+})
+
+describe('sortStakeholders', () => {
+  const p = sample().projects[0]
+  const names = (list: Stakeholder[]) => list.map((s) => s.name)
+  it('sorts by influence, breaking ties on interest, and back to the added order', () => {
+    expect(names(sortStakeholders(p.stakeholders!, { key: 'influence', dir: -1 })))
+      .toEqual(['Morgan Reyes', 'IT operations', 'Casey Okafor', 'Customer support team'])
+    expect(names(sortStakeholders(p.stakeholders!, { key: 'influence', dir: 1 })))
+      .toEqual(['Customer support team', 'Casey Okafor', 'IT operations', 'Morgan Reyes'])
+    expect(sortStakeholders(p.stakeholders!, null)).toBe(p.stakeholders)
+  })
+  it('sorts by interest, breaking ties on influence', () => {
+    expect(names(sortStakeholders(p.stakeholders!, { key: 'interest', dir: -1 })))
+      .toEqual(['Morgan Reyes', 'Casey Okafor', 'Customer support team', 'IT operations'])
+  })
+  it('sorts by name', () => {
+    expect(names(sortStakeholders(p.stakeholders!, { key: 'name', dir: 1 })))
+      .toEqual(['Casey Okafor', 'Customer support team', 'IT operations', 'Morgan Reyes'])
+  })
+})
+
+describe('free-text entries', () => {
+  it('trims, drops blanks and repeats, and leaves the field off when empty', () => {
+    expect(cleanOther([' Budget ', '', 'budget', 'CRM'])).toEqual(['Budget', 'CRM'])
+    const p = sample().projects[0]
+    const s = withOther(person(p, 'Morgan Reyes'), 'ownsOther', ['Marketing budget', ' '])
+    expect(s.ownsOther).toEqual(['Marketing budget'])
+    expect('ownsOther' in withOther(s, 'ownsOther', [''])).toBe(false)
+  })
+
+  it('saves and opens with the project, alongside task links', () => {
+    const s = sample()
+    const morgan = s.projects[0].stakeholders![0]
+    const raw = { ...s, projects: [{ ...s.projects[0], stakeholders: [{ ...morgan, ownsOther: ['Marketing budget', 3, ''], affectedOther: ['Brand guidelines'] }] }] }
+    const back = (parseBackup(JSON.stringify(raw)) as typeof s).projects[0].stakeholders![0]
+    expect(back.ownsOther).toEqual(['Marketing budget'])
+    expect(back.affectedOther).toEqual(['Brand guidelines'])
+    expect(back.owns).toEqual(morgan.owns)
+    // Older files have no free-text fields.
+    expect('ownsOther' in (parseBackup(JSON.stringify(s)) as typeof s).projects[0].stakeholders![0]).toBe(false)
   })
 })

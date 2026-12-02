@@ -4,8 +4,8 @@ import { formatVariance } from '../lib/baseline'
 import { formatDay, toDay, today } from '../lib/dates'
 import { outline } from '../lib/plan'
 import { makeId } from '../lib/storage'
-import { ENGAGEMENT, engagement, impactSummary, stakeholderItems, stakeholdersFor } from '../lib/stakeholders'
-import type { StakeItem } from '../lib/stakeholders'
+import { ENGAGEMENT, engagement, impactSummary, sortStakeholders, stakeholderItems, stakeholdersFor, withOther } from '../lib/stakeholders'
+import type { StakeItem, StakeSort, StakeSortKey } from '../lib/stakeholders'
 import { IMPACTS } from '../lib/types'
 import type { Impact, Project, Stakeholder } from '../lib/types'
 import type { Action } from '../state/reducer'
@@ -28,8 +28,8 @@ function stateText(item: StakeItem): string {
   return task.milestone ? 'Upcoming' : `Starts ${formatDay(toDay(task.start))}`
 }
 
-function ItemList({ items, empty }: { items: StakeItem[]; empty: string }) {
-  if (!items.length) return <span className="note">{empty}</span>
+function ItemList({ items, other = [], empty }: { items: StakeItem[]; other?: string[]; empty: string }) {
+  if (!items.length && !other.length) return <span className="note">{empty}</span>
   return (
     <ul className="sh-items">
       {items.map((item) => (
@@ -44,9 +44,20 @@ function ItemList({ items, empty }: { items: StakeItem[]; empty: string }) {
           </span>
         </li>
       ))}
+      {other.map((text) => (
+        <li key={`other:${text}`} className="sh-item other" title="Not a plan task">
+          <span className="sh-item-name">{text}</span>
+        </li>
+      ))}
     </ul>
   )
 }
+
+const SORTABLE: { key: StakeSortKey; cls: string; label: string; title?: string }[] = [
+  { key: 'name', cls: 'sh-who', label: 'Stakeholder' },
+  { key: 'influence', cls: 'sh-infl', label: 'Influence', title: 'How much they can change the project\'s course' },
+  { key: 'interest', cls: 'sh-int', label: 'Interest', title: 'How much the outcome matters to them' },
+]
 
 /**
  * The stakeholder register: who has a stake in the project, how to work with
@@ -56,15 +67,21 @@ function ItemList({ items, empty }: { items: StakeItem[]; empty: string }) {
 export function StakeholderRegister({ project, onEdit, todayDay = today() }: RegisterProps) {
   const [taskId, setTaskId] = useState('')
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<StakeSort | null>(null)
   const stakeholders = project.stakeholders ?? []
   const rows = outline(project.tasks)
   const focus = taskId ? project.tasks.find((t) => t.id === taskId) : undefined
   const impacted = focus ? stakeholdersFor(project, focus.id) : []
   const roleOf = new Map(impacted.map((x) => [x.stakeholder.id, x]))
   const q = query.trim().toLowerCase()
-  const shown = stakeholders
+  const shown = sortStakeholders(stakeholders
     .filter((s) => !focus || roleOf.has(s.id))
-    .filter((s) => !q || `${s.name} ${s.role} ${s.contact} ${s.notes}`.toLowerCase().includes(q))
+    .filter((s) => !q || [s.name, s.role, s.contact, s.notes, ...(s.ownsOther ?? []), ...(s.affectedOther ?? [])].join(' ').toLowerCase().includes(q)), sort)
+  // Names sort A to Z first; influence and interest sort highest first. A third click goes back to the order they were added.
+  const sortBy = (key: StakeSortKey) => setSort((s) => {
+    const first = key === 'name' ? 1 : -1
+    return s?.key !== key ? { key, dir: first } : s.dir === first ? { key, dir: -first as 1 | -1 } : null
+  })
 
   if (!stakeholders.length) {
     return (
@@ -107,8 +124,14 @@ export function StakeholderRegister({ project, onEdit, todayDay = today() }: Reg
         <table className="risk-table sh-table" aria-label="Stakeholder register">
           <thead>
             <tr>
-              <th className="sh-who">Stakeholder</th>
-              <th className="sh-power" title="Influence over the project and interest in its outcome">Influence · Interest</th>
+              {SORTABLE.map((c) => (
+                <th key={c.key} className={c.cls} title={c.title} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+                  <button className="sort" onClick={() => sortBy(c.key)}>
+                    {c.label}
+                    <span className="sort-mark" aria-hidden="true">{sort?.key === c.key ? (sort.dir === 1 ? '▲' : '▼') : ''}</span>
+                  </button>
+                </th>
+              ))}
               <th className="sh-owns">Owns</th>
               <th className="sh-aff">Affected by</th>
               <th className="sh-impact" title="What has changed for them: slips from the baseline, past-due work, milestones reached and the next one">Impact</th>
@@ -125,15 +148,14 @@ export function StakeholderRegister({ project, onEdit, todayDay = today() }: Reg
                   <td className="sh-who">
                     <button className="sh-name" onClick={() => onEdit(s)}>{s.name || 'Unnamed'}</button>
                     {s.role && <div className="sh-role">{s.role}</div>}
+                    <div className={`sh-eng ${eng}`} title={ENGAGEMENT[eng].hint}>{ENGAGEMENT[eng].label}</div>
                     {s.contact && <div className="sh-contact">{s.contact}</div>}
                     {s.notes && <div className="sh-notes">{s.notes}</div>}
                   </td>
-                  <td className="sh-power">
-                    <div><span className={`pill ${s.influence}`}>{impactLabel(s.influence)}</span> · <span className={`pill ${s.interest}`}>{impactLabel(s.interest)}</span></div>
-                    <div className={`sh-eng ${eng}`} title={ENGAGEMENT[eng].hint}>{ENGAGEMENT[eng].label}</div>
-                  </td>
-                  <td className="sh-owns"><ItemList items={items.filter((i) => i.role === 'owns')} empty="Nothing yet" /></td>
-                  <td className="sh-aff"><ItemList items={items.filter((i) => i.role === 'affected')} empty="Nothing yet" /></td>
+                  <td className="sh-infl"><span className={`pill ${s.influence}`}>{impactLabel(s.influence)}</span></td>
+                  <td className="sh-int"><span className={`pill ${s.interest}`}>{impactLabel(s.interest)}</span></td>
+                  <td className="sh-owns"><ItemList items={items.filter((i) => i.role === 'owns')} other={s.ownsOther} empty="Nothing yet" /></td>
+                  <td className="sh-aff"><ItemList items={items.filter((i) => i.role === 'affected')} other={s.affectedOther} empty="Nothing yet" /></td>
                   <td className="sh-impact">
                     {summary.length ? <ul className="sh-summary">{summary.map((l) => <li key={l}>{l}</li>)}</ul> : <span className="note">No changes</span>}
                   </td>
@@ -144,7 +166,7 @@ export function StakeholderRegister({ project, onEdit, todayDay = today() }: Reg
               )
             })}
             {!shown.length && (
-              <tr><td colSpan={6} className="note">No stakeholders match these filters.</td></tr>
+              <tr><td colSpan={7} className="note">No stakeholders match these filters.</td></tr>
             )}
           </tbody>
         </table>
@@ -170,6 +192,7 @@ export function StakeholderDialog({ project, stakeholder, dispatch, onClose, toa
   const [draft, setDraft] = useState<Stakeholder>(() => stakeholder ?? {
     id: makeId(), name: '', role: '', contact: '', influence: 'medium', interest: 'medium', owns: [], affectedBy: [], notes: '',
   })
+  const [other, setOther] = useState({ ownsOther: (stakeholder?.ownsOther ?? []).join('\n'), affectedOther: (stakeholder?.affectedOther ?? []).join('\n') })
   const [error, setError] = useState('')
   const set = <K extends keyof Stakeholder>(k: K, v: Stakeholder[K]) => setDraft((d) => ({ ...d, [k]: v }))
   const rows = outline(project.tasks)
@@ -187,11 +210,14 @@ export function StakeholderDialog({ project, stakeholder, dispatch, onClose, toa
 
   const save = () => {
     if (!draft.name.trim()) return setError('Give the stakeholder a name.')
-    dispatch({ type: 'saveStakeholder', stakeholder: { ...draft, name: draft.name.trim(), role: draft.role.trim(), contact: draft.contact.trim(), notes: draft.notes.trim() } })
+    let next: Stakeholder = { ...draft, name: draft.name.trim(), role: draft.role.trim(), contact: draft.contact.trim(), notes: draft.notes.trim() }
+    next = withOther(next, 'ownsOther', other.ownsOther.split('\n'))
+    next = withOther(next, 'affectedOther', other.affectedOther.split('\n'))
+    dispatch({ type: 'saveStakeholder', stakeholder: next })
     onClose()
   }
 
-  const picker = (side: 'owns' | 'affectedBy', legend: string, hint: string) => (
+  const picker = (side: 'owns' | 'affectedBy', legend: string, hint: string, otherSide: 'ownsOther' | 'affectedOther', otherHint: string) => (
     <fieldset className="field full">
       <legend>{legend}</legend>
       <span className="note">{hint}</span>
@@ -206,6 +232,14 @@ export function StakeholderDialog({ project, stakeholder, dispatch, onClose, toa
           ))}
         </div>
       ) : <span className="note">Add tasks to the plan to link them here.</span>}
+      <textarea
+        className="input sh-other"
+        rows={2}
+        aria-label={`${legend}: other, not plan tasks`}
+        placeholder={otherHint}
+        value={other[otherSide]}
+        onChange={(e) => setOther((o) => ({ ...o, [otherSide]: e.target.value }))}
+      />
     </fieldset>
   )
 
@@ -237,8 +271,8 @@ export function StakeholderDialog({ project, stakeholder, dispatch, onClose, toa
           </select>
         </Field>
         <p className="note full"><b>{ENGAGEMENT[eng].label}.</b> {ENGAGEMENT[eng].hint}</p>
-        {picker('owns', 'Owns', 'Tasks and milestones they are accountable for.')}
-        {picker('affectedBy', 'Affected by', 'Tasks and milestones whose changes or completion they need to hear about. A parent task covers its subtasks.')}
+        {picker('owns', 'Owns', 'Tasks and milestones they are accountable for. Add anything else they own below, one per line.', 'ownsOther', 'Other things they own, one per line (e.g. Marketing budget)')}
+        {picker('affectedBy', 'Affected by', 'Tasks and milestones whose changes or completion they need to hear about. A parent task covers its subtasks. Add anything outside the plan below, one per line.', 'affectedOther', 'Other things that affect them, one per line (e.g. New pricing policy)')}
         <Field label="Notes" full><textarea className="input" value={draft.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
       </div>
       <FormError message={error} />

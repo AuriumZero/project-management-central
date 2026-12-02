@@ -126,6 +126,10 @@ export interface Stakeholder {
   owns: string[]
   /** Tasks and milestones whose changes or completion they need to hear about. */
   affectedBy: string[]
+  /** Things they own that aren't plan tasks, such as a budget or a system. Typed in, one per entry. */
+  ownsOther?: string[]
+  /** Things outside the plan that affect them, such as a policy change or a vendor contract. */
+  affectedOther?: string[]
   notes: string
 }
 
