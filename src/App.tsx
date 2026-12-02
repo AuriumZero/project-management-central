@@ -4,6 +4,7 @@ import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/Da
 import { GanttChart } from './components/GanttChart'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
+import { StatusReportDialog } from './components/StatusReport'
 import { StakeholderDialog, StakeholderRegister } from './components/StakeholderRegister'
 import type { RiskLogHandle } from './components/RiskLog'
 import { TicketBoard } from './components/TicketBoard'
@@ -28,6 +29,7 @@ type Dialog =
   | { kind: 'stakeholder'; stakeholder?: Stakeholder }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
+  | { kind: 'report' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
@@ -256,7 +258,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
           </div>
         ) : (
           <>
-            <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} />
+            <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} />
             <div className="toolbar">
               <div className="tabs" role="tablist" aria-label="View">
                 <button role="tab" aria-selected={project.view === 'gantt'} onClick={() => dispatch({ type: 'setView', view: 'gantt' })}>Plan &amp; Gantt</button>
@@ -427,6 +429,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
+      {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       <ChooseDataDialog file={dataFile} />
@@ -442,7 +445,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   )
 }
 
-function ProjectHeader({ project, onEdit }: { project: NonNullable<ReturnType<typeof currentProject>>; onEdit: () => void }) {
+function ProjectHeader({ project, onEdit, onReport }: { project: NonNullable<ReturnType<typeof currentProject>>; onEdit: () => void; onReport: () => void }) {
   const { percent, openTickets, span } = projectStats(project)
   return (
     <div className="phead">
@@ -450,6 +453,12 @@ function ProjectHeader({ project, onEdit }: { project: NonNullable<ReturnType<ty
         <div className="title-row">
           <h1>{project.name}</h1>
           <button className="btn ghost small" onClick={onEdit}>Edit</button>
+          <button
+            className="btn small"
+            aria-haspopup="dialog"
+            onClick={onReport}
+            title="Write a status update for the project or one parent task, ready to copy into an email or chat"
+          >Status report</button>
         </div>
         {project.description && <p className="desc">{project.description}</p>}
       </div>

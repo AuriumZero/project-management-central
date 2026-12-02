@@ -7,10 +7,12 @@ interface ModalProps {
   onSubmit: () => void
   children: ReactNode
   footer: ReactNode
+  /** Extra class on the dialog, e.g. `wide`. */
+  className?: string
 }
 
 /** A dialog laid out as a form: Enter submits, Escape or a click outside closes. */
-export function Modal({ title, onClose, onSubmit, children, footer }: ModalProps) {
+export function Modal({ title, onClose, onSubmit, children, footer, className }: ModalProps) {
   const formRef = useRef<HTMLFormElement>(null)
   const titleId = useId()
   const closeRef = useRef(onClose)
@@ -30,7 +32,7 @@ export function Modal({ title, onClose, onSubmit, children, footer }: ModalProps
 
   return (
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form ref={formRef} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} noValidate>
+      <form ref={formRef} className={`modal${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={submit} noValidate>
         <h2 id={titleId}>{title}</h2>
         {children}
         <div className="mfoot">{footer}</div>
