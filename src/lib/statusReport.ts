@@ -195,7 +195,7 @@ export function statusReport(project: Project, opts: ReportOptions): string {
   lines.push(`Overall: ${HEALTH_TEXT[chosen]}${opts.health && opts.health !== 'auto' ? '' : ` (${auto.why})`}`)
   lines.push(`Progress: ${auto.progress}% complete`)
   lines.push(`Schedule: ${range(start, end)}${was ? ` (baseline ${range(was[0], was[1])}, ${formatVariance(slip!)})` : ''}`)
-  if (base) lines.push(`Baseline saved: ${day(toDay(base.saved))}`)
+  if (base) lines.push(base.name ? `Baseline: ${base.name}, saved ${day(toDay(base.saved))}` : `Baseline saved: ${day(toDay(base.saved))}`)
 
   const summary = opts.summary?.trim()
   if (summary) lines.push('', 'SUMMARY', summary)

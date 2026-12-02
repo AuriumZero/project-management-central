@@ -14,7 +14,7 @@ import { makeId } from '../lib/storage'
 import { statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
-import type { AppState, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
+import type { AppState, Baseline, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
 import type { SheetData } from '../lib/xlsxRead'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
@@ -491,51 +491,111 @@ export function HolidaysDialog({ project, dispatch, onClose, toast }: DialogBase
 }
 
 /** Saves the plan as a baseline to measure slippage against, and shows or clears it. */
+/** A baseline's name, or a stand-in for one saved before baselines had names. */
+export const baselineName = (b: Baseline) => b.name?.trim() || 'Baseline'
+
 export function BaselineDialog({ project, dispatch, onClose, toast, shown, onShow }: DialogBase & { project: Project; shown: boolean; onShow: (show: boolean) => void }) {
   const base = project.baseline
+  const kept = [...(project.savedBaselines ?? [])].sort((a, b) => b.saved.localeCompare(a.saved))
+  const all = [...(base ? [base] : []), ...kept]
   const cal = calendarOf(project)
   const leaves = project.tasks.filter((t) => !project.tasks.some((c) => c.parentId === t.id))
-  const slips = base ? leaves.map((t) => finishVariance(t, base, cal)).filter((v): v is number => v !== null) : []
-  const late = slips.filter((v) => v > 0).length
   const summary = projectSummary(project.tasks)
-  const baseEnd = base ? Math.max(...Object.values(base.tasks).map((d) => toDay(d.end))) : null
-  const projectSlip = summary && baseEnd !== null && Number.isFinite(baseEnd) ? workdayOffset(baseEnd, summary.end, cal) : null
+  const lateAgainst = (b: Baseline) => leaves.map((t) => finishVariance(t, b, cal)).filter((v): v is number => v !== null && v > 0).length
+  const finishAgainst = (b: Baseline) => {
+    const ends = Object.values(b.tasks).map((d) => toDay(d.end))
+    return summary && ends.length ? workdayOffset(Math.max(...ends), summary.end, cal) : null
+  }
+  const [newName, setNewName] = useState(() => (all.length ? `Baseline ${all.length + 1}` : 'Original plan'))
+  const late = base ? lateAgainst(base) : 0
+  const projectSlip = base ? finishAgainst(base) : null
+  const dateText = (b: Baseline) => formatDay(toDay(b.saved), { month: 'short', day: 'numeric', year: 'numeric' })
 
-  const save = () => {
+  const saveNew = () => {
+    dispatch({ type: 'saveBaseline', saved: fromDay(today()), id: makeId(), name: newName, archiveId: makeId() })
+    onShow(true)
+    onClose()
+    toast(base ? `Saved “${newName.trim() || 'Baseline'}”. The earlier baseline is kept.` : 'Baseline saved')
+  }
+  const update = () => {
     dispatch({ type: 'setBaseline', saved: fromDay(today()) })
     onShow(true)
     onClose()
-    toast(base ? 'Baseline updated' : 'Baseline saved')
+    toast(`${baselineName(base!)} updated to today’s plan`)
+  }
+  const rename = (b: Baseline, name: string) => {
+    dispatch({ type: 'renameBaseline', id: b.id ?? '', name })
   }
 
   return (
     <Modal
-      title="Baseline"
+      title="Baselines"
       onClose={onClose}
-      onSubmit={save}
+      onSubmit={saveNew}
       footer={<>
-        {base && <DeleteButton label="Clear baseline" onConfirm={() => { dispatch({ type: 'clearBaseline' }); onClose(); toast('Baseline cleared') }} />}
+        {base && <DeleteButton label={kept.length ? 'Delete the one in use' : 'Clear baseline'} onConfirm={() => { dispatch({ type: 'clearBaseline' }); onClose(); toast('Baseline cleared') }} />}
         <div className="r">
           <button type="button" className="btn" onClick={onClose}>Close</button>
-          <button className="btn primary" disabled={!project.tasks.length}>{base ? 'Update to today’s plan' : 'Save baseline'}</button>
+          {base && <button type="button" className="btn" disabled={!project.tasks.length} onClick={update} title="Replace the dates in the baseline in use with today’s plan">Update to today’s plan</button>}
+          <button className="btn primary" disabled={!project.tasks.length}>{base ? 'Save as new baseline' : 'Save baseline'}</button>
         </div>
       </>}
     >
-      <p className="note">A baseline is a snapshot of your plan&apos;s dates. Save one when the plan is agreed, and the chart shows each task&apos;s original dates as a thin bar underneath, with how many working days it has slipped.</p>
+      <p className="note">A baseline is a snapshot of your plan&apos;s dates. Save one when the plan is agreed, and the chart shows each task&apos;s original dates as a thin bar underneath, with how many working days it has slipped. Save another after a re-plan to keep both, and pick which one to compare against.</p>
       {base ? (
-        <>
-          <p>
-            Saved <b>{formatDay(toDay(base.saved), { month: 'short', day: 'numeric', year: 'numeric' })}</b>.{' '}
-            {projectSlip !== null && <>The project finishes <b>{formatVariance(projectSlip)}</b>{projectSlip === 0 ? '' : ' against it'}. </>}
-            {late ? `${late} task${late === 1 ? ' is' : 's are'} running late.` : 'No tasks are running late.'}
-          </p>
-          <label className="hol-us">
-            <input type="checkbox" checked={shown} onChange={(e) => onShow(e.target.checked)} />
-            <span>Show the baseline on the chart</span>
-          </label>
-        </>
+        <p>
+          Comparing against <b>{baselineName(base)}</b>, saved {dateText(base)}.{' '}
+          {projectSlip !== null && <>The project finishes <b>{formatVariance(projectSlip)}</b>{projectSlip === 0 ? '' : ' against it'}. </>}
+          {late ? `${late} task${late === 1 ? ' is' : 's are'} running late.` : 'No tasks are running late.'}
+        </p>
       ) : (
-        <p>No baseline yet.</p>
+        <p>{kept.length ? 'No baseline is in use. Pick one below to compare against.' : 'No baseline yet.'}</p>
+      )}
+      {all.length > 0 ? (
+        <fieldset className="field">
+          <legend>{all.length > 1 ? 'Saved baselines' : 'Saved baseline'}</legend>
+          <div className="bl-list" role="radiogroup" aria-label="Compare against">
+            {all.map((b) => {
+              const slip = finishAgainst(b)
+              const inUse = b === base
+              return (
+                <div key={b.id ?? 'current'} className={`bl-row${inUse ? ' on' : ''}`}>
+                  <input
+                    type="radio"
+                    name="baseline"
+                    checked={inUse}
+                    aria-label={`Compare against ${baselineName(b)}`}
+                    onChange={() => { if (b.id) { dispatch({ type: 'useBaseline', id: b.id }); toast(`Comparing against ${baselineName(b)}`) } }}
+                  />
+                  <input
+                    className="input"
+                    aria-label={`Name of the baseline saved ${dateText(b)}`}
+                    defaultValue={b.name ?? ''}
+                    placeholder="Baseline"
+                    onBlur={(e) => { if (e.target.value.trim() !== (b.name ?? '')) rename(b, e.target.value) }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
+                  />
+                  <span className="bl-meta">
+                    <span className="mono">{dateText(b)}</span>
+                    {slip !== null && <small className={slip > 0 ? 'late' : ''}>finish {formatVariance(slip)}</small>}
+                  </span>
+                  {inUse ? <span className="bl-use">In use</span> : (
+                    <button type="button" className="btn ghost small danger" aria-label={`Delete ${baselineName(b)}`} onClick={() => { dispatch({ type: 'deleteSavedBaseline', id: b.id! }); toast(`${baselineName(b)} deleted`) }}>Delete</button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </fieldset>
+      ) : null}
+      <Field label={base ? 'Name for a new baseline' : 'Name'}>
+        <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
+      </Field>
+      {all.length > 0 && (
+        <label className="hol-us">
+          <input type="checkbox" checked={shown} onChange={(e) => onShow(e.target.checked)} />
+          <span>Show the baseline on the chart</span>
+        </label>
       )}
     </Modal>
   )

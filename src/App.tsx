@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { BaselineDialog, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
+import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { Dashboard } from './components/Dashboard'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
@@ -329,7 +329,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                         aria-haspopup="dialog"
                         onClick={() => setDialog({ kind: 'baseline' })}
                         title="Save the plan as it is now, then see how far tasks slip from it"
-                      >Baseline</button>
+                      >Baseline{project.savedBaselines?.length && project.baseline ? `: ${baselineName(project.baseline)}` : ''}</button>
                       <button
                         aria-pressed={flags}
                         onClick={() => setFlags((v) => !v)}

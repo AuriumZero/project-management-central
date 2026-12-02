@@ -134,7 +134,13 @@ export function parseBackup(text: string): AppState | string {
       .filter((h) => isValidDate(h.date))
       .map((h) => ({ id: str(h.id, makeId()), name: str(h.name), date: h.date as string, yearly: Boolean(h.yearly) }))
     const cal = calendarOf({ workWeek, usHolidays, customHolidays })
-    const baseline = parseBaseline(p.baseline)
+    const parsedBaseline = parseBaseline(p.baseline)
+    const savedBaselines = (Array.isArray(p.savedBaselines) ? p.savedBaselines : [])
+      .map(parseBaseline)
+      .filter((b): b is Baseline => !!b)
+      .map((b) => (b.id ? b : { id: makeId(), ...b }))
+    // Switching between baselines goes by id.
+    const baseline = parsedBaseline && savedBaselines.length && !parsedBaseline.id ? { id: makeId(), ...parsedBaseline } : parsedBaseline
     const tasks: Task[] = (Array.isArray(p.tasks) ? p.tasks : []).filter(isObj)
       .filter((t) => isValidDate(t.start) && isValidDate(t.end))
       .map((t) => ({
@@ -205,6 +211,7 @@ export function parseBackup(text: string): AppState | string {
       ...(usHolidays ? { usHolidays } : {}),
       ...(customHolidays.length ? { customHolidays } : {}),
       ...(baseline ? { baseline } : {}),
+      ...(savedBaselines.length ? { savedBaselines } : {}),
       ...(stakeholders.length ? { stakeholders } : {}),
     }
   })
@@ -230,5 +237,10 @@ function parseBaseline(value: unknown): Baseline | undefined {
   for (const [id, d] of Object.entries(value.tasks)) {
     if (isObj(d) && isValidDate(d.start) && isValidDate(d.end)) tasks[id] = { start: d.start, end: d.end }
   }
-  return { saved: value.saved, tasks }
+  return {
+    ...(typeof value.id === 'string' && value.id ? { id: value.id } : {}),
+    ...(typeof value.name === 'string' && value.name.trim() ? { name: value.name.trim() } : {}),
+    saved: value.saved,
+    tasks,
+  }
 }

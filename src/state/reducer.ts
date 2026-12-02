@@ -5,7 +5,7 @@ import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
 import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import { keepLinks } from '../lib/stakeholders'
-import type { AppState, Dependency, Project, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import type { AppState, Baseline, Dependency, Project, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -45,8 +45,16 @@ export type Action =
   | { type: 'deleteTicket'; id: string }
   /** Marks every open ticket on a task (and its subtasks) done. */
   | { type: 'closeTaskTickets'; taskId: string }
+  /** Updates the baseline in use to today's plan, keeping its name. */
   | { type: 'setBaseline'; saved: string }
+  /** Removes the baseline in use. */
   | { type: 'clearBaseline' }
+  /** Saves a new baseline and compares against it, keeping the old one. `archiveId` names the old one if it has no id yet. */
+  | { type: 'saveBaseline'; saved: string; id: string; name: string; archiveId: string }
+  /** Compares against a kept baseline instead, keeping the one in use. */
+  | { type: 'useBaseline'; id: string }
+  | { type: 'renameBaseline'; id: string; name: string }
+  | { type: 'deleteSavedBaseline'; id: string }
   | { type: 'replaceAll'; state: AppState }
   /** Adds tasks and risks read from a spreadsheet to the end of the current project. */
   | { type: 'importItems'; tasks: Task[]; risks: Risk[]; tickets?: Omit<Ticket, 'num'>[] }
@@ -388,12 +396,51 @@ export function reducer(state: AppState, action: Action): AppState {
       })
 
     case 'setBaseline':
-      return withCurrent(state, (p) => ({ ...p, baseline: takeBaseline(p.tasks, action.saved) }))
+      return withCurrent(state, (p) => {
+        const { id, name } = p.baseline ?? {}
+        return { ...p, baseline: { ...(id ? { id } : {}), ...(name ? { name } : {}), ...takeBaseline(p.tasks, action.saved) } }
+      })
 
     case 'clearBaseline':
       return withCurrent(state, (p) => {
         if (!p.baseline) return p
         const { baseline: _baseline, ...rest } = p
+        return rest
+      })
+
+    case 'saveBaseline':
+      return withCurrent(state, (p) => {
+        const baseline = { id: action.id, ...(action.name.trim() ? { name: action.name.trim() } : {}), ...takeBaseline(p.tasks, action.saved) }
+        if (!p.baseline) return { ...p, baseline }
+        const kept = { id: action.archiveId, ...p.baseline }
+        return { ...p, baseline, savedBaselines: [kept, ...(p.savedBaselines ?? [])] }
+      })
+
+    case 'useBaseline':
+      return withCurrent(state, (p) => {
+        const next = p.savedBaselines?.find((b) => b.id === action.id)
+        if (!next) return p
+        const rest = p.savedBaselines!.filter((b) => b !== next)
+        return { ...p, baseline: next, savedBaselines: p.baseline ? [p.baseline, ...rest] : rest }
+      })
+
+    case 'renameBaseline':
+      return withCurrent(state, (p) => {
+        // A lone baseline saved before baselines had ids is '' here.
+        const rename = (b: Baseline) => {
+          if ((b.id ?? '') !== action.id) return b
+          const { name: _name, ...rest } = b
+          return action.name.trim() ? { ...rest, name: action.name.trim() } : rest
+        }
+        return { ...p, ...(p.baseline ? { baseline: rename(p.baseline) } : {}), ...(p.savedBaselines ? { savedBaselines: p.savedBaselines.map(rename) } : {}) }
+      })
+
+    case 'deleteSavedBaseline':
+      return withCurrent(state, (p) => {
+        if (!p.savedBaselines?.some((b) => b.id === action.id)) return p
+        const savedBaselines = p.savedBaselines.filter((b) => b.id !== action.id)
+        if (savedBaselines.length) return { ...p, savedBaselines }
+        const { savedBaselines: _gone, ...rest } = p
         return rest
       })
 
