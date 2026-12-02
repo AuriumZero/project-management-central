@@ -42,6 +42,42 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('switches between light and dark, and remembers the choice', async () => {
+    const user = renderApp()
+    const theme = screen.getByRole('group', { name: 'Theme' })
+    await user.click(within(theme).getByRole('button', { name: 'Dark' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('pmc.ui.theme')).toBe('dark')
+    await user.keyboard('d')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    await user.click(within(theme).getByRole('button', { name: 'Auto' }))
+    expect(document.documentElement).not.toHaveAttribute('data-theme')
+    expect(localStorage.getItem('pmc.ui.theme')).toBeNull()
+  })
+
+  it('has keyboard shortcuts, listed with ?', async () => {
+    const user = renderApp()
+    await user.keyboard('?')
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    expect(within(dialog).getByText('Scroll the chart to today')).toBeInTheDocument()
+    // Shortcuts are off while a dialog is open.
+    await user.keyboard('3')
+    expect(screen.getByRole('tab', { name: 'Plan & Gantt' })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Escape}')
+    await user.keyboard('3')
+    expect(screen.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('n')
+    expect(screen.getByRole('dialog', { name: /ticket/i })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.keyboard('1')
+    expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('2n')
+    // N on the plan adds a row ready to type in, so the next keys go into its name.
+    expect(screen.getByDisplayValue('New task')).toHaveFocus()
+    await user.keyboard('Tx')
+    expect(screen.getByRole('tab', { name: 'Plan & Gantt' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('adds a task as a new row with its name ready to type over', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('button', { name: '+ Task' }))

@@ -5,6 +5,7 @@ import { afterEach } from 'vitest'
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  delete document.documentElement.dataset.theme
 })
 
 // jsdom does not implement element scrolling.

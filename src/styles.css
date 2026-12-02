@@ -14,6 +14,7 @@
   --accent: #4fc1b4; --accent-fg: #06201c; --accent-soft: #173733; --bar: #3a9e93; --bar-done: #4f6660;
   --weekend: rgba(255,255,255,.03); --holiday: rgba(251,146,60,.12); --crit: #f06b6b; --crit-soft: #4a2222; --base: #8a909c; --today: #fb923c;
   --p-low: #94a3b8; --p-medium: #60a5fa; --p-high: #fb923c; --p-urgent: #f87171; color-scheme: dark } }
+:root[data-theme="light"] { color-scheme: light }
 :root[data-theme="dark"] {
   --holiday: rgba(251,146,60,.12); --crit: #f06b6b; --crit-soft: #4a2222; --base: #8a909c;
   --bg: #101614; --surface: #18201d; --sunk: #0c110f; --line: #2b3632; --fg: #e4ebe8; --muted: #93a39d;
@@ -478,3 +479,15 @@ span.wstatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%;
 .bl-meta small { color: var(--muted); font-size: 12px } .bl-meta small.late { color: var(--today) }
 .bl-use { font-size: 12px; font-weight: 600; color: var(--accent); text-align: center }
 @media (max-width: 560px) { .bl-row { grid-template-columns: auto minmax(0, 1fr) 64px } .bl-meta { grid-column: 2 / -1; align-items: flex-start } }
+
+/* Theme switch and keyboard shortcuts */
+.rail-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--line) }
+kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--surface); color: var(--fg); white-space: nowrap }
+.sc-group h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px }
+.sc-group dl { margin: 0; display: grid; grid-template-columns: 220px 1fr; gap: 0 }
+.sc-group dl > div { display: contents }
+.sc-group dt, .sc-group dd { margin: 0; padding: 7px 0; border-top: 1px solid var(--sunk) }
+.sc-group dd { padding-left: 16px }
+.keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 12px; color: var(--muted) }
+.keys .or { margin: 0 4px; font-size: 11px }
+@media (max-width: 560px) { .sc-group dl { grid-template-columns: 1fr } .sc-group dd { padding: 0 0 7px; border-top: 0 } }
