@@ -458,3 +458,27 @@ describe('App', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('That file is not a valid backup.')
   })
 })
+
+describe('Status report', () => {
+  it('writes a report for the current parent task and copies it', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('button', { name: 'Status report' }))
+    const dialog = screen.getByRole('dialog', { name: 'Status report' })
+    expect(within(dialog).getByLabelText('Report on')).toHaveDisplayValue('Design')
+    const text = within(dialog).getByLabelText('Report text') as HTMLTextAreaElement
+    expect(text.value).toMatch(/^Website relaunch \(example\): Design\n/)
+    expect(text.value).toContain('CHANGES FROM BASELINE')
+
+    await user.type(within(dialog).getByLabelText(/^Summary/), 'Sign-off next week')
+    expect(text.value).toContain('SUMMARY\nSign-off next week')
+    await user.selectOptions(within(dialog).getByLabelText('Report on'), 'Whole project')
+    expect(text.value).toMatch(/^Website relaunch \(example\)\n/)
+    expect(text.value).toContain('RISKS AND ISSUES')
+    await user.click(within(dialog).getByLabelText('Risks and issues'))
+    expect(text.value).not.toContain('RISKS AND ISSUES')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Copy report' }))
+    expect(await navigator.clipboard.readText()).toBe(text.value)
+    expect(screen.getByRole('status')).toHaveTextContent('Report copied')
+  })
+})

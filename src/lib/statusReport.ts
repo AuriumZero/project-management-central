@@ -1,0 +1,256 @@
+import { finishVariance, formatVariance } from './baseline'
+import { calendarOf, workdayOffset } from './calendar'
+import type { Calendar } from './calendar'
+import { projectWideTasks } from './critical'
+import { formatDay, toDay } from './dates'
+import { childrenOf } from './plan'
+import { STATUSES } from './types'
+import type { Baseline, Project, Task, Ticket } from './types'
+
+// A plain-text status update for a whole project or one parent task, ready to
+// paste into an email or chat. Everything here is pure so it can be tested
+// against a fixed "as of" day.
+
+export type Health = 'auto' | 'on-track' | 'at-risk' | 'off-track'
+
+export const HEALTHS: ReadonlyArray<readonly [Health, string]> = [
+  ['auto', 'Work it out from the plan'],
+  ['on-track', 'On track'],
+  ['at-risk', 'At risk'],
+  ['off-track', 'Off track'],
+]
+
+export interface ReportOptions {
+  /** Id of the parent task to report on, or `''` for the whole project. */
+  scope: string
+  /** The day the report is written for, as a day number. */
+  asOf: number
+  health?: Health
+  /** Your own highlights, decisions or asks, shown near the top. */
+  summary?: string
+  /** How many days ahead "Coming up" looks. */
+  lookahead?: number
+  tickets?: boolean
+  risks?: boolean
+}
+
+/** Parent tasks a report can be scoped to, in plan order. */
+export function reportScopes(project: Project): Task[] {
+  const whole = projectWideTasks(project.tasks, project.name)
+  return project.tasks.filter((t) => !whole.has(t.id) && childrenOf(project.tasks, t.id).length > 0)
+}
+
+/**
+ * The parent task being worked on: the first one under way on `asOf`, else the
+ * next to start, else the whole project (`''`).
+ */
+export function currentScope(project: Project, asOf: number): string {
+  const scopes = reportScopes(project).filter((t) => {
+    const kids = childrenOf(project.tasks, t.id)
+    return !kids.every((k) => k.progress >= 100)
+  })
+  const now = scopes.find((t) => toDay(t.start) <= asOf && asOf <= toDay(t.end))
+  if (now) return now.id
+  const next = scopes.filter((t) => toDay(t.start) > asOf).sort((a, b) => toDay(a.start) - toDay(b.start))[0]
+  return next?.id ?? ''
+}
+
+type Status = 'done' | 'overdue' | 'in progress' | 'not started'
+
+function statusOf(t: Task, asOf: number): Status {
+  if (t.progress >= 100) return 'done'
+  if (toDay(t.end) < asOf) return 'overdue'
+  if (t.progress > 0 || toDay(t.start) <= asOf) return 'in progress'
+  return 'not started'
+}
+
+const STATUS_TEXT: Record<Status, string> = {
+  done: 'Done',
+  overdue: 'Overdue',
+  'in progress': 'In progress',
+  'not started': 'Not started',
+}
+
+function scopeTasks(project: Project, scope: string): { parent: Task | undefined; tasks: Task[] } {
+  const whole = projectWideTasks(project.tasks, project.name)
+  const parent = scope ? project.tasks.find((t) => t.id === scope) : undefined
+  if (parent) return { parent, tasks: [parent, ...childrenOf(project.tasks, parent.id)] }
+  return { parent: undefined, tasks: project.tasks.filter((t) => !whole.has(t.id)) }
+}
+
+const isLeaf = (tasks: Task[], t: Task) => !tasks.some((c) => c.parentId === t.id)
+
+function weightedProgress(tasks: Task[]): number {
+  const len = (t: Task) => toDay(t.end) - toDay(t.start) + 1
+  const total = tasks.reduce((s, t) => s + len(t), 0)
+  return total ? Math.round(tasks.reduce((s, t) => s + len(t) * t.progress, 0) / total) : 0
+}
+
+/** The scope's baseline finish, or null without a baseline that covers it. */
+function baselineSpan(tasks: Task[], baseline: Baseline | undefined): [number, number] | null {
+  const dates = tasks.flatMap((t) => (baseline?.tasks[t.id] ? [baseline.tasks[t.id]] : []))
+  if (!dates.length) return null
+  return [Math.min(...dates.map((d) => toDay(d.start))), Math.max(...dates.map((d) => toDay(d.end)))]
+}
+
+function pickHealth(slip: number | null, overdue: Task[], lateMilestones: Task[]): { health: Exclude<Health, 'auto'>; why: string } {
+  if (lateMilestones.length) {
+    const n = lateMilestones.length
+    return { health: 'off-track', why: `${n} milestone${n === 1 ? ' is' : 's are'} past due` }
+  }
+  if (slip !== null && slip > 5) return { health: 'off-track', why: `finishing ${slip} working days later than the baseline` }
+  if (slip !== null && slip > 0) return { health: 'at-risk', why: `finishing ${slip} working day${slip === 1 ? '' : 's'} later than the baseline` }
+  if (overdue.length) {
+    const n = overdue.length
+    return { health: 'at-risk', why: `${n} task${n === 1 ? ' is' : 's are'} past due` }
+  }
+  if (slip !== null && slip < 0) return { health: 'on-track', why: `finishing ${-slip} working day${slip === -1 ? '' : 's'} ahead of the baseline` }
+  return { health: 'on-track', why: slip === 0 ? 'on the baseline finish date' : 'nothing is past due' }
+}
+
+const HEALTH_TEXT: Record<Exclude<Health, 'auto'>, string> = { 'on-track': 'ON TRACK', 'at-risk': 'AT RISK', 'off-track': 'OFF TRACK' }
+
+/** Builds the report text. */
+export function statusReport(project: Project, opts: ReportOptions): string {
+  const { asOf } = opts
+  const cal: Calendar = calendarOf(project)
+  const year = new Date(asOf * 86_400_000).getUTCFullYear()
+  const day = (d: number) => formatDay(d, new Date(d * 86_400_000).getUTCFullYear() === year
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' })
+  const range = (s: number, e: number) => (s === e ? day(s) : `${day(s)} – ${day(e)}`)
+  const name = (t: Task) => t.name.trim() || 'Untitled task'
+  const who = (t: Task) => (t.assignee.trim() ? ` (${t.assignee.trim()})` : '')
+  const base = project.baseline
+
+  const { parent, tasks } = scopeTasks(project, opts.scope)
+  const leaves = tasks.filter((t) => isLeaf(project.tasks, t))
+  const lines: string[] = []
+  const section = (title: string, items: string[], empty?: string) => {
+    if (!items.length && !empty) return
+    lines.push('', title.toUpperCase())
+    if (items.length) lines.push(...items.map((i) => `• ${i}`))
+    else lines.push(empty!)
+  }
+
+  lines.push(`${project.name.trim() || 'Project'}${parent ? `: ${name(parent)}` : ''}`)
+  lines.push(`Status report, ${formatDay(asOf, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`)
+
+  if (!leaves.length) {
+    lines.push('', 'There are no tasks in the plan yet.')
+    return lines.join('\n')
+  }
+
+  const start = Math.min(...leaves.map((t) => toDay(t.start)))
+  const end = Math.max(...leaves.map((t) => toDay(t.end)))
+  // Compared like for like: leaves now against leaves then.
+  const was = baselineSpan(leaves, base) ?? baselineSpan(tasks, base)
+  const slip = was ? workdayOffset(was[1], end, cal) : null
+  const overdue = leaves.filter((t) => statusOf(t, asOf) === 'overdue')
+  const milestonesInScope = tasks.filter((t) => t.milestone)
+  const lateMilestones = milestonesInScope.filter((t) => statusOf(t, asOf) === 'overdue')
+  const auto = pickHealth(slip, overdue, lateMilestones)
+  const chosen = opts.health && opts.health !== 'auto' ? opts.health : auto.health
+
+  lines.push('')
+  lines.push(`Overall: ${HEALTH_TEXT[chosen]}${opts.health && opts.health !== 'auto' ? '' : ` (${auto.why})`}`)
+  lines.push(`Progress: ${weightedProgress(leaves)}% complete`)
+  lines.push(`Schedule: ${range(start, end)}${was ? ` (baseline ${range(was[0], was[1])}, ${formatVariance(slip!)})` : ''}`)
+  if (base) lines.push(`Baseline saved: ${day(toDay(base.saved))}`)
+
+  const summary = opts.summary?.trim()
+  if (summary) lines.push('', 'SUMMARY', summary)
+
+  // Milestones: those in scope, or the project's own when a parent has none, so
+  // a phase update still says when the big dates are.
+  const projectMilestones = project.tasks.filter((t) => t.milestone)
+  const milestones = milestonesInScope.length || !parent ? milestonesInScope : projectMilestones
+  const milestoneLine = (t: Task) => {
+    const v = finishVariance(t, base, cal)
+    const at = toDay(t.end)
+    const was = base?.tasks[t.id]
+    const baseText = was ? ` (baseline ${day(toDay(was.end))}, ${formatVariance(v!)})` : base ? ' (not in the baseline)' : ''
+    return `${name(t)}: ${day(at)}${baseText}. ${STATUS_TEXT[statusOf(t, asOf)]}`
+  }
+  section(milestonesInScope.length || !parent ? 'Milestones' : 'Project milestones',
+    [...milestones].sort((a, b) => toDay(a.end) - toDay(b.end)).map(milestoneLine),
+    parent ? undefined : 'No milestones in the plan.')
+
+  // The schedule one level down: deliverables for the project, subtasks for a parent.
+  const whole = projectWideTasks(project.tasks, project.name)
+  const rows = parent
+    ? childrenOf(project.tasks, parent.id)
+    : tasks.filter((t) => !t.milestone && (!t.parentId || whole.has(t.parentId)))
+  const scheduleLine = (t: Task) => {
+    const s = toDay(t.start)
+    const e = toDay(t.end)
+    const was = base?.tasks[t.id]
+    const v = finishVariance(t, base, cal)
+    const baseText = was ? `, baseline ${range(toDay(was.start), toDay(was.end))} (${formatVariance(v!)})` : ''
+    return `${name(t)}${who(t)}: ${range(s, e)}${baseText}. ${t.progress}%, ${STATUS_TEXT[statusOf(t, asOf)].toLowerCase()}`
+  }
+  section(parent ? 'Tasks' : 'Deliverables', rows.map(scheduleLine))
+
+  if (base) {
+    const changes: string[] = []
+    for (const t of tasks) {
+      // The header already compares the parent itself, and milestones have their own section.
+      if (t === parent || (t.milestone && milestones.includes(t))) continue
+      const was = base.tasks[t.id]
+      if (!was) { changes.push(`${name(t)}: added since the baseline (${range(toDay(t.start), toDay(t.end))})`); continue }
+      const s = toDay(t.start); const e = toDay(t.end)
+      const ws = toDay(was.start); const we = toDay(was.end)
+      if (s === ws && e === we) continue
+      const parts: string[] = []
+      if (s !== ws) parts.push(`start ${day(ws)} → ${day(s)}`)
+      if (e !== we) parts.push(`finish ${day(we)} → ${day(e)}`)
+      changes.push(`${name(t)}: ${parts.join(', ')} (${formatVariance(workdayOffset(we, e, cal))})`)
+    }
+    if (!parent) {
+      const ids = new Set(project.tasks.map((t) => t.id))
+      const removed = Object.keys(base.tasks).filter((id) => !ids.has(id)).length
+      if (removed) changes.push(`${removed} task${removed === 1 ? '' : 's'} removed since the baseline`)
+    }
+    section('Changes from baseline', changes, 'No changes to dates since the baseline.')
+  }
+
+  const lookahead = opts.lookahead ?? 14
+  const byEnd = (a: Task, b: Task) => toDay(a.end) - toDay(b.end)
+  section('Past due', overdue.sort(byEnd).map((t) => `${name(t)}${who(t)}: was due ${day(toDay(t.end))}, ${t.progress}% complete`))
+  section('In progress', leaves.filter((t) => statusOf(t, asOf) === 'in progress').sort(byEnd)
+    .map((t) => `${name(t)}${who(t)}: ${t.progress}%, due ${day(toDay(t.end))}`))
+  section(`Coming up in the next ${lookahead} days`, leaves
+    .filter((t) => statusOf(t, asOf) === 'not started' && toDay(t.start) <= asOf + lookahead)
+    .sort((a, b) => toDay(a.start) - toDay(b.start))
+    .map((t) => `${name(t)}${who(t)}: starts ${day(toDay(t.start))}${t.milestone ? '' : `, due ${day(toDay(t.end))}`}`))
+  section('Completed', leaves.filter((t) => t.progress >= 100).sort(byEnd)
+    .map((t) => `${name(t)}${who(t)}: finished ${day(toDay(t.end))}`))
+
+  if (opts.tickets) {
+    const ids = new Set(tasks.map((t) => t.id))
+    const open = project.tickets.filter((k) => k.status !== 'done' && (parent ? ids.has(k.taskId) : true))
+    const label = (s: Ticket['status']) => STATUSES.find(([v]) => v === s)![1]
+    const counts = STATUSES.filter(([s]) => s !== 'done')
+      .map(([s, l]) => [l, open.filter((k) => k.status === s).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([l, n]) => `${n} ${l.toLowerCase()}`)
+    // Worth naming: anything urgent, high priority, or past its due date.
+    const notable = open
+      .filter((k) => k.priority === 'urgent' || k.priority === 'high' || (k.due && toDay(k.due) < asOf))
+      .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))
+      .map((k) => `${project.key}-${k.num} ${k.title.trim() || 'Untitled'} [${label(k.status)}, ${k.priority}${k.due ? `, due ${day(toDay(k.due))}${toDay(k.due) < asOf ? ', past due' : ''}` : ''}]`)
+    lines.push('', 'OPEN TICKETS')
+    lines.push(open.length ? `${open.length} open: ${counts.join(', ')}` : 'No open tickets.')
+    if (notable.length) lines.push(...notable.map((n) => `• ${n}`))
+  }
+
+  if (opts.risks) {
+    const score = (r: Project['risks'][number]) => ({ low: 1, medium: 2, high: 3 })[r.impact] * r.likelihood
+    section('Risks and issues', [...project.risks].sort((a, b) => score(b) - score(a)).map((r) => {
+      const what = r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`
+      return `${r.name.trim() || 'Untitled'} (${what}, ${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
+    }), 'None logged.')
+  }
+
+  return lines.join('\n')
+}
