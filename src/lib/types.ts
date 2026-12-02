@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'gantt' | 'board' | 'risks'
+export type View = 'gantt' | 'board' | 'risks' | 'stakeholders'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -84,6 +84,29 @@ export interface Risk {
   notes: string
 }
 
+/**
+ * Someone with a stake in the project: who they are, how much they matter,
+ * what they own, and which tasks and milestones affect them. Links point at
+ * plan tasks; a link to a parent task covers its subtasks.
+ */
+export interface Stakeholder {
+  id: string
+  name: string
+  /** Job title or part they play, e.g. `Product owner`. */
+  role: string
+  /** Email, phone or team channel. */
+  contact: string
+  /** How much they can change the project's course. */
+  influence: Impact
+  /** How much the outcome matters to them. */
+  interest: Impact
+  /** Tasks and milestones they are accountable for. */
+  owns: string[]
+  /** Tasks and milestones whose changes or completion they need to hear about. */
+  affectedBy: string[]
+  notes: string
+}
+
 /** The plan as it was when you saved a baseline, to measure slippage against. */
 export interface Baseline {
   /** The day it was saved. */
@@ -112,6 +135,8 @@ export interface Project {
   /** The user's own days off, counted whether or not US holidays are on. */
   customHolidays?: CustomHoliday[]
   baseline?: Baseline
+  /** The stakeholder register. Absent until the first one is added. */
+  stakeholders?: Stakeholder[]
 }
 
 export interface AppState {

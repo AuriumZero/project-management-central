@@ -3,7 +3,8 @@ import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
 import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
 import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
-import type { AppState, Dependency, Project, Risk, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import { keepLinks } from '../lib/stakeholders'
+import type { AppState, Dependency, Project, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -35,6 +36,9 @@ export type Action =
   | { type: 'updateRisk'; id: string; patch: Partial<Omit<Risk, 'id'>> }
   | { type: 'deleteRisk'; id: string }
   | { type: 'reorderRisk'; id: string; before: string | null }
+  /** Adds a stakeholder, or replaces the one with the same id. */
+  | { type: 'saveStakeholder'; stakeholder: Stakeholder }
+  | { type: 'deleteStakeholder'; id: string }
   | { type: 'saveTicket'; ticket: Ticket }
   | { type: 'setTicketStatus'; id: string; status: Status }
   | { type: 'deleteTicket'; id: string }
@@ -311,7 +315,22 @@ export function reducer(state: AppState, action: Action): AppState {
           ...p,
           tasks: schedule(p.tasks.filter((t) => !gone.has(t.id)).map((t) => ({ ...t, deps: t.deps.filter((d) => !gone.has(d.id)) })), calendarOf(p)),
           tickets: p.tickets.map((t) => (gone.has(t.taskId) ? { ...t, taskId: '' } : t)),
+          ...(p.stakeholders ? { stakeholders: p.stakeholders.map((s) => keepLinks(s, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
         }
+      })
+
+    case 'saveStakeholder':
+      return withCurrent(state, (p) => {
+        const s = keepLinks(action.stakeholder, new Set(p.tasks.map((t) => t.id)))
+        const list = p.stakeholders ?? []
+        const stakeholders = list.some((x) => x.id === s.id) ? list.map((x) => (x.id === s.id ? s : x)) : [...list, s]
+        return { ...p, stakeholders }
+      })
+
+    case 'deleteStakeholder':
+      return withCurrent(state, (p) => {
+        if (!p.stakeholders?.some((s) => s.id === action.id)) return p
+        return { ...p, stakeholders: p.stakeholders.filter((s) => s.id !== action.id) }
       })
 
     case 'unpinTask':

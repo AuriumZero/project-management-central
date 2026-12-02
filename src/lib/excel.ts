@@ -1,6 +1,7 @@
 import { calendarOf, isWorkday, workdaysBetween } from './calendar'
 import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
+import { ENGAGEMENT, engagement } from './stakeholders'
 import { IMPACTS, STATUSES } from './types'
 import type { Project } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
@@ -257,6 +258,34 @@ function ticketsSheet(project: Project): Sheet {
   }
 }
 
+/** The stakeholder register, with the tasks each one owns and is affected by. */
+function stakeholdersSheet(project: Project): Sheet {
+  const list = project.stakeholders ?? []
+  const level = { low: 'impactLow', medium: 'impactMedium', high: 'impactHigh' } as const
+  const names = (ids: string[]) => outline(project.tasks).filter((r) => ids.includes(r.task.id)).map((r) => `${r.num} ${r.task.name}`).join('\n')
+  const head = ['Stakeholder', 'Role', 'Contact', 'Influence', 'Interest', 'Approach', 'Owns', 'Affected by', 'Notes']
+  return {
+    name: 'Stakeholders',
+    cols: [26, 26, 26, 10, 10, 16, 36, 36, 50],
+    freeze: { rows: 1, cols: 1 },
+    autoFilter: `A1:${colName(head.length - 1)}${list.length + 1}`,
+    rows: [
+      head.map((h, i) => cell(h, i >= 3 && i <= 5 ? 'headCenter' : 'head')),
+      ...list.map((s) => [
+        cell(s.name, 'riskText'),
+        cell(s.role, 'riskText'),
+        cell(s.contact, 'riskText'),
+        cell(IMPACTS.find(([v]) => v === s.influence)?.[1] ?? s.influence, level[s.influence]),
+        cell(IMPACTS.find(([v]) => v === s.interest)?.[1] ?? s.interest, level[s.interest]),
+        cell(ENGAGEMENT[engagement(s)].label, 'riskNum'),
+        cell(names(s.owns), 'riskText'),
+        cell(names(s.affectedBy), 'riskText'),
+        cell(s.notes, 'riskText'),
+      ]),
+    ],
+  }
+}
+
 /** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the risk log and the tickets. */
 export function planWorkbook(project: Project, todayDay = today()): Uint8Array {
   return buildXlsx({
@@ -264,6 +293,7 @@ export function planWorkbook(project: Project, todayDay = today()): Uint8Array {
       tasksSheet(project), ganttSheet(project, todayDay),
       ...(project.risks.length ? [risksSheet(project)] : []),
       ...(project.tickets.length ? [ticketsSheet(project)] : []),
+      ...(project.stakeholders?.length ? [stakeholdersSheet(project)] : []),
     ],
     styles: NAMES.map((n) => STYLES[n]),
   })

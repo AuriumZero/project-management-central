@@ -359,3 +359,39 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .reminder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--today); background: var(--surface); border-radius: var(--r) }
 .reminder .r { display: flex; gap: 8px }
 .newer { color: var(--accent); font-size: 12px; margin-left: 6px }
+
+/* Stakeholder register */
+.sh-wrap { overflow-x: auto }
+.sh-table { width: 100%; min-width: 980px; table-layout: auto }
+.sh-table td { padding: 10px 8px; font-size: 13px }
+.sh-table th { padding: 10px 8px }
+.sh-table th.sh-who { width: 22% }
+.sh-table th.sh-power { width: 13% }
+.sh-table th.sh-impact { width: 16% }
+.sh-name { all: unset; cursor: pointer; font-weight: 600; font-size: 14px }
+.sh-name:hover { color: var(--accent); text-decoration: underline }
+.sh-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px }
+.sh-role { color: var(--fg) }
+.sh-contact, .sh-notes { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.sh-notes { margin-top: 4px }
+.sh-eng { margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted) }
+.sh-eng.manage { color: var(--p-high) }
+.sh-items, .sh-summary { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.sh-item { border-left: 3px solid var(--bar); padding-left: 7px; line-height: 1.3 }
+.sh-item.done { border-color: var(--bar-done) }
+.sh-item.done .sh-item-name { color: var(--muted) }
+.sh-item.late { border-color: var(--today) }
+.sh-item.upcoming { border-color: var(--line) }
+.sh-item-name { display: block; font-weight: 500 }
+.sh-item-meta { display: block; font-size: 11.5px; color: var(--muted) }
+.sh-ms { color: var(--today) }
+.sh-var.late { color: var(--today); font-weight: 600 }
+.sh-var.early { color: var(--accent) }
+.sh-summary li { position: relative; padding-left: 12px }
+.sh-summary li::before { content: ""; position: absolute; left: 0; top: .55em; width: 5px; height: 5px; border-radius: 50%; background: var(--muted) }
+.sh-table tr.sh-hit.owns td.sh-who { box-shadow: inset 3px 0 0 var(--accent) }
+.sh-focus { background: var(--accent-soft); border-radius: var(--r); padding: 8px 12px; margin: 0 0 12px; font-size: 13px }
+.sh-pick { max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); padding: 4px 0; margin-top: 4px }
+.sh-pick-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 3px 10px; font-size: 13px; cursor: pointer }
+.sh-pick-row:hover { background: var(--sunk) }
+.sh-pick-row.sub { padding-left: 30px }

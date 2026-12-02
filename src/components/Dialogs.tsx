@@ -9,6 +9,7 @@ import { nameFromFile, readPlan } from '../lib/importPlan'
 import { linkTickets } from '../lib/importTickets'
 import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
+import { stakeholdersFor } from '../lib/stakeholders'
 import { makeId } from '../lib/storage'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
 import type { AppState, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
@@ -137,6 +138,7 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
   const siblings = project.tasks.filter((t) => t.parentId === draft.parentId)
   const index = siblings.findIndex((t) => t.id === draft.id)
   const kind = draft.parentId ? 'Subtask' : hasKids ? 'Parent task' : 'Task'
+  const stake = stakeholdersFor(project, draft.id)
 
   const save = () => {
     const end = draft.milestone ? draft.start : draft.end
@@ -204,6 +206,9 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
       <AssigneeList project={project} />
       {linked.length > 0 && (
         <p className="note">{linked.length} linked ticket{linked.length > 1 ? 's' : ''}: {linked.map((t) => `${project.key}-${t.num}`).join(', ')}</p>
+      )}
+      {stake.length > 0 && (
+        <p className="note">Stakeholders: {stake.map((x) => `${x.stakeholder.name} (${x.role === 'owns' ? 'owner' : 'affected'})`).join(', ')}</p>
       )}
       <FormError message={error} />
     </Modal>
