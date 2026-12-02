@@ -64,6 +64,17 @@ describe('parseBackup', () => {
     expect(parsed.projects[0].baseline).toEqual({ saved: '2026-10-01', tasks: { a: { start: '2026-10-05', end: '2026-10-09' } } })
   })
 
+  it('keeps saved baselines with their names, giving each an id to switch by', () => {
+    const tasks = { a: { start: '2026-10-05', end: '2026-10-09' } }
+    const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [],
+      baseline: { name: 'Re-plan', saved: '2026-10-08', tasks },
+      savedBaselines: [{ name: 'Original plan', saved: '2026-10-01', tasks }, { saved: 'never', tasks }, 'junk'] }] }))
+    if (typeof parsed === 'string') throw new Error(parsed)
+    const p = parsed.projects[0]
+    expect(p.baseline).toMatchObject({ name: 'Re-plan', id: expect.any(String) })
+    expect(p.savedBaselines).toEqual([{ id: expect.any(String), name: 'Original plan', saved: '2026-10-01', tasks }])
+  })
+
   it('keeps custom days off and drops ones without a valid date', () => {
     const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [], customHolidays: [
       { id: 'a', name: 'Christmas Eve', date: '2026-12-24', yearly: true }, { name: 'Broken', date: 'soon' }, 'junk',

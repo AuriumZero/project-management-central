@@ -115,6 +115,10 @@ export interface Stakeholder {
 
 /** The plan as it was when you saved a baseline, to measure slippage against. */
 export interface Baseline {
+  /** Set once a project keeps more than one baseline. */
+  id?: string
+  /** e.g. `Original plan`. Unnamed baselines show as `Baseline`. */
+  name?: string
   /** The day it was saved. */
   saved: ISODate
   /** Each task's dates at the time, by task id. Tasks added since have none. */
@@ -140,7 +144,10 @@ export interface Project {
   usHolidays?: boolean
   /** The user's own days off, counted whether or not US holidays are on. */
   customHolidays?: CustomHoliday[]
+  /** The baseline the plan is compared against. */
   baseline?: Baseline
+  /** Other baselines kept to switch to, e.g. the original plan after a re-plan. */
+  savedBaselines?: Baseline[]
   /** The stakeholder register. Absent until the first one is added. */
   stakeholders?: Stakeholder[]
 }

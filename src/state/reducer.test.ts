@@ -229,6 +229,41 @@ describe('reducer', () => {
     expect(currentProject(s)!).not.toHaveProperty('baseline')
   })
 
+  it('keeps several baselines and switches between them', () => {
+    let s = reducer(empty(), { type: 'saveTask', task: task('a') })
+    s = reducer(s, { type: 'setBaseline', saved: '2026-10-01' })
+    s = reducer(s, { type: 'updateTask', id: 'a', patch: { end: '2026-10-09' } })
+    s = reducer(s, { type: 'saveBaseline', saved: '2026-10-03', id: 'b2', name: ' Re-plan ', archiveId: 'b1' })
+    let p = currentProject(s)!
+    expect(p.baseline).toEqual({ id: 'b2', name: 'Re-plan', saved: '2026-10-03', tasks: { a: { start: '2026-10-01', end: '2026-10-09' } } })
+    expect(p.savedBaselines).toEqual([{ id: 'b1', saved: '2026-10-01', tasks: { a: { start: '2026-10-01', end: '2026-10-05' } } }])
+
+    s = reducer(s, { type: 'useBaseline', id: 'b1' })
+    p = currentProject(s)!
+    expect(p.baseline?.id).toBe('b1')
+    expect(p.savedBaselines?.map((b) => b.id)).toEqual(['b2'])
+
+    s = reducer(s, { type: 'renameBaseline', id: 'b1', name: 'Original plan' })
+    s = reducer(s, { type: 'renameBaseline', id: 'b2', name: '' })
+    p = currentProject(s)!
+    expect(p.baseline?.name).toBe('Original plan')
+    expect(p.savedBaselines![0]).not.toHaveProperty('name')
+
+    // Updating the one in use keeps its name and id.
+    s = reducer(s, { type: 'setBaseline', saved: '2026-10-05' })
+    expect(currentProject(s)!.baseline).toMatchObject({ id: 'b1', name: 'Original plan', saved: '2026-10-05' })
+
+    s = reducer(s, { type: 'deleteSavedBaseline', id: 'b2' })
+    expect(currentProject(s)!).not.toHaveProperty('savedBaselines')
+  })
+
+  it('renames a lone baseline saved before baselines had ids', () => {
+    let s = reducer(empty(), { type: 'saveTask', task: task('a') })
+    s = reducer(s, { type: 'setBaseline', saved: '2026-10-01' })
+    s = reducer(s, { type: 'renameBaseline', id: '', name: 'Kick-off' })
+    expect(currentProject(s)!.baseline?.name).toBe('Kick-off')
+  })
+
   it('only changes the current project', () => {
     let s = seedState()
     const sample = s.projects[0]
