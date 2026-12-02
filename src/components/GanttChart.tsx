@@ -4,13 +4,15 @@ import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
 import { finishVariance, formatVariance } from '../lib/baseline'
 import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
 import { criticalTasks, slack } from '../lib/critical'
+import { describeFlags, hasFlags, NO_FLAGS, taskFlags } from '../lib/flags'
+import type { TaskFlags } from '../lib/flags'
 import type { Calendar } from '../lib/calendar'
 import { dropsLinks, duration, formatPredecessors, outline, parsePredecessors, projectSummary } from '../lib/plan'
 import type { OutlineRow } from '../lib/plan'
 import { parseClipboard, parseDateText, parsePercent } from '../lib/paste'
 import { dragOffsets, ganttLayout, ROW_HEIGHT } from '../lib/schedule'
 import type { ChartRow, DragMode } from '../lib/schedule'
-import type { Project, Task } from '../lib/types'
+import type { Baseline, Project, Task } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { AssigneeList, newTask } from './Dialogs'
 import { clampColumn, ColumnResizer, fitColumn, MIN_COLUMN, useColumnWidths } from './ColumnResizer'
@@ -32,6 +34,8 @@ interface GanttChartProps {
   critical?: boolean
   /** Draw the saved baseline under each bar, with each task's slip. */
   showBaseline?: boolean
+  /** Mark overdue tasks and ones finishing later than the baseline. */
+  flags?: boolean
   ref?: Ref<GanttHandle>
 }
 
@@ -106,7 +110,7 @@ function savedGridWidth(): number | null {
   }
 }
 
-export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, ref }: GanttChartProps) {
+export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, flags = false, ref }: GanttChartProps) {
   const { tasks, zoom } = project
   const todayDay = today()
   const narrow = useNarrow()
@@ -138,6 +142,10 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
     [critical, tasks, project.workWeek, project.usHolidays, project.customHolidays])
   const criticalIds = useMemo(() => (slackById ? criticalTasks(tasks, cal, slackById, project.name) : null), [slackById, tasks, project.name])
   const isCritical = (id: string) => !!criticalIds?.has(id)
+  // Slips are measured against the baseline whether or not its bars are drawn.
+  const flagsById = useMemo(
+    () => (flags ? new Map(tasks.map((t) => [t.id, taskFlags(t, todayDay, project.baseline, cal)])) : null),
+    [flags, tasks, todayDay, project.baseline, project.workWeek, project.usHolidays, project.customHolidays])
   /** Thin bars at each row's baseline dates; the project row spans the whole baseline. */
   const baseBars = useMemo(() => {
     if (!base) return []
@@ -557,6 +565,8 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                 dragging={rowDrag?.id === row.task.id}
                 onGrab={(e) => startRowDrag(e, row.task)}
                 onGripKey={(e) => moveRow(e, row.task)}
+                flags={flagsById?.get(row.task.id)}
+                baseline={project.baseline}
               />
             ))}
             <div className="g-add">
@@ -604,16 +614,20 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
               const width = bar.width + (off && bar.kind === 'task' ? (off.end - off.start) * layout.dayWidth : 0)
               const done = t.progress >= 100
               const variance = base ? finishVariance(t, base, cal) : null
-              const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}${variance ? ` · ${formatVariance(variance)}` : ''}`
+              const flag = flagsById?.get(t.id) ?? NO_FLAGS
+              const overdue = flag.overdue !== null
+              const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}${variance ? ` · ${formatVariance(variance)}` : ''}${overdue ? ` · ${flag.overdue}d overdue` : ''}`
               const crit = isCritical(t.id)
               const free = slackById?.get(t.id)
-              const title = !slackById || free === undefined ? t.name
+              const flagText = hasFlags(flag) ? describeFlags(t, flag, project.baseline) : ''
+              const title = (!slackById || free === undefined ? t.name
                 : done ? `${t.name}: finished`
-                : `${t.name}: ${crit ? 'critical, no slack' : `${free} working day${free === 1 ? '' : 's'} of slack`}`
+                : `${t.name}: ${crit ? 'critical, no slack' : `${free} working day${free === 1 ? '' : 's'} of slack`}`)
+                + (flagText ? `\n${flagText}` : '')
               return (
                 <div
                   key={t.id}
-                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}${crit ? ' crit' : ''}`}
+                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}${crit ? ' crit' : ''}${overdue ? ' overdue' : ''}`}
                   style={{ left: x, top: bar.y, width }}
                   title={title}
                   data-tid={t.id}
@@ -627,7 +641,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                   </>}
                   {group && <div className="fill" style={{ width: `${t.progress}%` }} />}
                   <div className="link-dot" data-link="1" title="Drag onto another task to link them" />
-                  <span className={`lbl${variance && variance > 0 ? ' late' : ''}`}>{label}</span>
+                  <span className={`lbl${(variance && variance > 0) || overdue ? ' late' : ''}`}>{label}</span>
                 </div>
               )
             })}
@@ -704,9 +718,11 @@ interface TaskRowProps {
   dragging: boolean
   onGrab: (e: ReactPointerEvent<HTMLButtonElement>) => void
   onGripKey: (e: KeyboardEvent<HTMLButtonElement>) => void
+  flags?: TaskFlags
+  baseline?: Baseline
 }
 
-function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey }: TaskRowProps) {
+function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey, flags, baseline }: TaskRowProps) {
   const { task, depth, hasChildren, num } = row
   const [armed, setArmed] = useState(false)
   useEffect(() => {
@@ -778,6 +794,12 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
           >{task.collapsed ? '▸' : '▾'}</button>
         ) : <span className="twisty-gap">{task.milestone ? '◆' : ''}</span>}
         <Cell value={task.name} label={`Name of row ${num}`} className="name" onKeyDown={tabToStart} onCommit={(v) => v.trim() ? update({ name: v.trim() }) : toast('A task needs a name.')} />
+        {flags && hasFlags(flags) && (
+          <span className="flags" role="img" aria-label={describeFlags(task, flags, baseline)} title={describeFlags(task, flags, baseline)}>
+            {flags.overdue !== null && <span className="flag overdue">{flags.overdue}d over</span>}
+            {flags.slip !== null && <span className="flag slip">+{flags.slip}d</span>}
+          </span>
+        )}
         {task.pin && (
           <button
             className="pin-btn"
