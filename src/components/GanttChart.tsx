@@ -134,9 +134,9 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const baseDays = useMemo(() => (base ? Object.values(base.tasks).flatMap((d) => [toDay(d.start), toDay(d.end)]) : []), [base])
   const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay, undefined, baseDays), [chartRows, zoom, todayDay, baseDays])
   const slackById = useMemo(
-    () => (critical ? slack(tasks, cal) : null),
+    () => (critical ? slack(tasks, cal, project.name) : null),
     [critical, tasks, project.workWeek, project.usHolidays, project.customHolidays])
-  const criticalIds = useMemo(() => (slackById ? criticalTasks(tasks, cal, slackById) : null), [slackById, tasks])
+  const criticalIds = useMemo(() => (slackById ? criticalTasks(tasks, cal, slackById, project.name) : null), [slackById, tasks, project.name])
   const isCritical = (id: string) => !!criticalIds?.has(id)
   /** Thin bars at each row's baseline dates; the project row spans the whole baseline. */
   const baseBars = useMemo(() => {

@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
@@ -9,30 +10,35 @@ export const OFFLINE_FILE = 'project-management-central-offline.html'
 /**
  * Folds the built page into one self-contained HTML file (script, styles and
  * icon inline), so it can be downloaded and opened from disk with no server.
+ * It works on the files as written, after every other plugin has finished
+ * with them: earlier, Vite's preload placeholders are still in the code.
  */
 function singleFile(): Plugin {
   return {
     name: 'single-file',
     apply: 'build',
     enforce: 'post',
-    generateBundle(_options, bundle) {
-      const html = bundle['index.html']
-      if (!html || html.type !== 'asset') return
-      let page = String(html.source)
-      for (const [name, item] of Object.entries(bundle)) {
-        if (item.type === 'chunk' && item.isEntry) {
-          const script = item.code.replace(/<\/script/gi, '<\\/script')
-          page = page.replace(new RegExp(`<script type="module" crossorigin src="[^"]*${name}"></script>\\n?`), '')
-          page = page.replace('</body>', () => `<script type="module">${script}</script>\n  </body>`)
-        } else if (item.type === 'asset' && name.endsWith('.css')) {
-          page = page.replace(new RegExp(`<link rel="stylesheet" crossorigin href="[^"]*${name}">`), () => `<style>${String(item.source)}</style>`)
-        } else continue
-        delete bundle[name]
-      }
+    writeBundle(options) {
+      const dir = options.dir!
+      const read = (file: string) => readFileSync(join(dir, file), 'utf8')
+      const scripts: string[] = []
+      let page = read('index.html').replace(/<script type="module" crossorigin src="\.?\/?([^"]+)"><\/script>\n?/g, (_m, file: string) => {
+        scripts.push(read(file).replace(/<\/script/gi, '<\\/script'))
+        rmSync(join(dir, file))
+        return ''
+      })
+      // Scripts go at the end of the body, where the page's elements already exist.
+      page = page.replace('</body>', () => `${scripts.map((code) => `<script type="module">${code}</script>\n`).join('')}  </body>`)
+      page = page.replace(/<link rel="stylesheet" crossorigin href="\.?\/?([^"]+)">/g, (_m, file: string) => {
+        const css = read(file)
+        rmSync(join(dir, file))
+        return `<style>${css}</style>`
+      })
       const icon = readFileSync(new URL('./public/favicon.svg', import.meta.url)).toString('base64')
       page = page.replace(/href="[^"]*favicon\.svg"/, `href="data:image/svg+xml;base64,${icon}"`)
-      delete bundle['index.html']
-      this.emitFile({ type: 'asset', fileName: OFFLINE_FILE, source: page })
+      writeFileSync(join(dir, OFFLINE_FILE), page)
+      rmSync(join(dir, 'index.html'))
+      rmSync(join(dir, 'assets'), { recursive: true, force: true })
     },
   }
 }

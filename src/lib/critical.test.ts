@@ -62,6 +62,42 @@ describe('critical path', () => {
     expect([...criticalTasks(plan, 'weekdays')]).toEqual(['b'])
   })
 
+  it('leaves out a task that stands for the whole project, like row 0', () => {
+    // An imported "ID 0" row that became a task: it spans everything, links to nothing,
+    // and runs a day past the real work.
+    const plan = schedule([
+      task('zero', '2026-10-05', '2026-10-13', [], { name: 'Kitchen' }),
+      task('a', '2026-10-05', '2026-10-07'),
+      task('b', '2026-10-05', '2026-10-07', [fs('a')]), // Thu 8 to Mon 12
+      task('c', '2026-10-05', '2026-10-05', [fs('a')]),
+    ], 'weekdays')
+    // Without the project's name it's an ordinary task, and the longest one.
+    expect([...criticalTasks(plan, 'weekdays')]).toEqual(['zero'])
+    const s = slack(plan, 'weekdays', 'kitchen')
+    expect([...criticalTasks(plan, 'weekdays', s, 'kitchen')].sort()).toEqual(['a', 'b'])
+    expect(s.has('zero')).toBe(false)
+    expect(s.get('c')).toBe(2) // Thu 8; the work finishes Mon 12, not Tue 13
+  })
+
+  it('leaves out a single parent that holds every other task', () => {
+    const plan = schedule([
+      task('all', '2026-10-05', '2026-10-05'),
+      task('a', '2026-10-05', '2026-10-07', [], { parentId: 'all' }),
+      task('b', '2026-10-05', '2026-10-06', [fs('a')], { parentId: 'all' }),
+    ], 'weekdays')
+    expect([...criticalTasks(plan, 'weekdays')].sort()).toEqual(['a', 'b'])
+  })
+
+  it('still counts a linked task named after the project, or one of several parents', () => {
+    const linked = schedule([task('a', '2026-10-05', '2026-10-09', [], { name: 'Kitchen' }), task('b', '2026-10-05', '2026-10-06', [{ id: 'a', type: 'SS', lag: 0 }])], 'weekdays')
+    expect(criticalTasks(linked, 'weekdays', slack(linked, 'weekdays', 'Kitchen'), 'Kitchen').has('a')).toBe(true)
+    const parents = schedule([
+      task('p', '2026-10-05', '2026-10-05'), task('p1', '2026-10-05', '2026-10-09', [], { parentId: 'p' }),
+      task('q', '2026-10-05', '2026-10-05'), task('q1', '2026-10-05', '2026-10-06', [], { parentId: 'q' }),
+    ], 'weekdays')
+    expect(criticalTasks(parents, 'weekdays').has('p')).toBe(true)
+  })
+
   it('handles an empty plan', () => {
     expect(criticalTasks([], 'weekdays').size).toBe(0)
   })
