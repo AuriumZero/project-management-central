@@ -143,6 +143,8 @@ export function parseBackup(text: string): AppState | string {
         start: t.start as string,
         end: t.end as string,
         progress: Math.min(100, Math.max(0, Number(t.progress) || 0)),
+        ...((['not-started', 'scheduled', 'in-progress', 'on-hold'] as const).find((v) => v === t.status) && Number(t.progress) < 100
+          ? { status: t.status as NonNullable<Task['status']> } : {}),
         deps: (Array.isArray(t.deps) ? t.deps : []).map(parseDependency).filter((d): d is Dependency => d !== null),
         parentId: str(t.parentId),
         assignee: str(t.assignee),

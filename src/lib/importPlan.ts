@@ -9,12 +9,13 @@ import { fromDay, toDay, today } from './dates'
 import { parseDateText, parsePercent } from './paste'
 import { keepManualStarts, parsePredecessors } from './plan'
 import { makeId } from './storage'
+import { workStatus } from './workStatus'
 import type { Impact, Risk, Task } from './types'
 import { readTickets, TICKET_HEADINGS } from './importTickets'
 import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
-type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes'
+type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes' | 'status'
 type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'
 
 /**
@@ -38,6 +39,7 @@ const TASK_HEADINGS: [TaskField, string[]][] = [
   ['preds', ['predecessors', 'predecessor', 'pred', 'preds', 'dependson', 'dependencies']],
   ['milestone', ['milestone']],
   ['notes', ['notes', 'note', 'comments', 'comment', 'description', 'details']],
+  ['status', ['status', 'taskstatus', 'state']],
 ]
 
 const RISK_HEADINGS: [RiskField, string[]][] = [
@@ -244,11 +246,24 @@ function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, 
     if (milestone) end = start
     else if (end === null || end < start) end = addWorkdays(start, length - 1, week)
 
-    const progress = percentOf(at(cells, 'progress'))
+    // A Status column: the five statuses in the app, plus common synonyms.
+    const said = (at(cells, 'status')?.text ?? '').toLowerCase().trim()
+    const picked = !said ? undefined
+      : /hold|pause|blocked/.test(said) ? 'on-hold' as const
+      : /not ?started|not begun|to ?do/.test(said) ? 'not-started' as const
+      : /complete|done|finished|closed/.test(said) ? 'complete' as const
+      : /progress|started|active|doing|under ?way/.test(said) ? 'in-progress' as const
+      : /schedul|planned|upcoming/.test(said) ? 'scheduled' as const
+      : undefined
+    const progress = percentOf(at(cells, 'progress')) ?? (picked === 'complete' ? 100 : null)
+    // Kept only where it says more than the dates and % do, so it still moves with them.
+    const implied = workStatus({ id, name, parentId, start: fromDay(start), end: fromDay(end), progress: progress ?? 0, deps: [], assignee: '' }, todayDay)
+    const status = picked && picked !== 'complete' && picked !== implied && (progress ?? 0) < 100 ? picked : undefined
     const task: Task = {
       id, name, parentId,
       start: fromDay(start), end: fromDay(end),
       progress: milestone ? 0 : progress ?? 0,
+      ...(status ? { status } : {}),
       deps: [],
       assignee: at(cells, 'assignee')?.text ?? '',
       notes: at(cells, 'notes')?.text ?? '',

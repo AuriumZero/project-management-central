@@ -51,6 +51,12 @@ export interface Task {
    * later, but don't pull it earlier than this.
    */
   pin?: ISODate
+  /**
+   * The status picked in the Status column. Complete isn't stored: it is
+   * 100% complete. Without one, the status follows the dates and % complete
+   * (see `workStatus`).
+   */
+  status?: 'not-started' | 'scheduled' | 'in-progress' | 'on-hold'
 }
 
 export interface Ticket {

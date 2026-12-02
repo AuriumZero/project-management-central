@@ -1,6 +1,7 @@
 import { calendarOf, isWorkday, workdaysBetween } from './calendar'
 import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
+import { WORK_STATUS_NAME, workStatus } from './workStatus'
 import { ENGAGEMENT, engagement } from './stakeholders'
 import { IMPACTS, STATUSES } from './types'
 import type { Project } from './types'
@@ -84,7 +85,7 @@ function planRows(project: Project) {
   const list = summary ? [{
     num: 0, name: project.name, kind: 'project' as Kind, type: 'Project', start: summary.start, end: summary.end,
     days: workdaysBetween(summary.start, summary.end, cal), progress: summary.progress,
-    assignee: '', preds: '', succs: '', notes: project.description, milestone: false, summaryBar: true,
+    assignee: '', preds: '', succs: '', notes: project.description, milestone: false, summaryBar: true, status: '',
   }] : []
   for (const { task, num, depth, hasChildren } of rows) {
     list.push({
@@ -94,6 +95,7 @@ function planRows(project: Project) {
       assignee: hasChildren ? '' : task.assignee,
       preds: formatPredecessors(task, numById), succs: formatSuccessors(task, tasks, numById),
       notes: task.notes ?? '', milestone: !!task.milestone, summaryBar: hasChildren,
+      status: WORK_STATUS_NAME[workStatus(task, today(), tasks)],
     })
   }
   return list
@@ -101,10 +103,10 @@ function planRows(project: Project) {
 
 function tasksSheet(project: Project): Sheet {
   const rows = planRows(project)
-  const head = ['ID', 'Task', 'Type', 'Start', 'Finish', 'Days', '% Complete', 'Assignee', 'Predecessors', 'Successors', 'Notes']
+  const head = ['ID', 'Task', 'Type', 'Start', 'Finish', 'Days', '% Complete', 'Status', 'Assignee', 'Predecessors', 'Successors', 'Notes']
   return {
     name: 'Tasks',
-    cols: [6, 40, 12, 14, 14, 7, 11, 16, 16, 16, 40],
+    cols: [6, 40, 12, 14, 14, 7, 11, 13, 16, 16, 16, 40],
     freeze: { rows: 1, cols: 2 },
     autoFilter: `A1:${colName(head.length - 1)}${rows.length + 1}`,
     rows: [
@@ -117,6 +119,7 @@ function tasksSheet(project: Project): Sheet {
         cell(excelDate(r.end), styleFor(r.kind, 'date')),
         cell(r.days, styleFor(r.kind, 'num')),
         cell(r.progress / 100, styleFor(r.kind, 'pct')),
+        cell(r.status, styleFor(r.kind, 'text')),
         cell(r.assignee, styleFor(r.kind, 'text')),
         cell(r.preds, styleFor(r.kind, 'text')),
         cell(r.succs, styleFor(r.kind, 'text')),

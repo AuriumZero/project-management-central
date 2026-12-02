@@ -4,6 +4,8 @@ import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
 import { finishVariance, formatVariance } from '../lib/baseline'
 import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
 import { criticalTasks, slack } from '../lib/critical'
+import { statusPatch, WORK_STATUS_NAME, WORK_STATUSES, workStatus } from '../lib/workStatus'
+import type { WorkStatus } from '../lib/workStatus'
 import { describeFlags, hasFlags, NO_FLAGS, taskFlags } from '../lib/flags'
 import type { TaskFlags } from '../lib/flags'
 import type { Calendar } from '../lib/calendar'
@@ -92,11 +94,12 @@ function columns(details: boolean, narrow: boolean, sized: Record<string, number
     preds: w('preds', 84),
     assignee: w('assignee', 96),
     pct: w('pct', 46),
+    status: w('status', 128),
   }
 }
 
 /** Columns whose headings have a drag handle, with the heading the handle names. */
-const RESIZABLE = { name: 'Task', start: 'Start', finish: 'Finish', days: 'Days', preds: 'Predecessors', assignee: 'Assignee', pct: '%' } as const
+const RESIZABLE = { name: 'Task', start: 'Start', finish: 'Finish', days: 'Days', preds: 'Predecessors', assignee: 'Assignee', pct: '%', status: 'Status' } as const
 type ResizableColumn = keyof typeof RESIZABLE
 const COLUMNS_KEY = 'pmc.ui.planColumns'
 
@@ -116,7 +119,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const narrow = useNarrow()
   const [sized, setSized] = useColumnWidths(COLUMNS_KEY)
   const col = columns(details, narrow, sized)
-  const full = col.id + col.name + col.assignee + col.start + col.finish + col.days + col.preds + col.pct + col.actions
+  const full = col.id + col.name + col.assignee + col.start + col.finish + col.days + col.preds + col.pct + col.status + col.actions
   // The table pane can be dragged narrower than its columns, like Microsoft Project's split view.
   const [gridWidth, setGridWidth] = useState<number | null>(savedGridWidth)
   const [paneWidth, setPaneWidth] = useState(1200)
@@ -492,7 +495,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const gridStyle = {
     '--rh': `${ROW_HEIGHT}px`,
     '--c-id': `${col.id}px`, '--c-name': `${col.name}px`, '--c-assignee': `${col.assignee}px`, '--c-start': `${col.start}px`,
-    '--c-finish': `${col.finish}px`, '--c-days': `${col.days}px`, '--c-preds': `${col.preds}px`, '--c-pct': `${col.pct}px`,
+    '--c-finish': `${col.finish}px`, '--c-days': `${col.days}px`, '--c-preds': `${col.preds}px`, '--c-pct': `${col.pct}px`, '--c-status': `${col.status}px`,
     '--c-actions': `${col.actions}px`,
   } as CSSProperties
 
@@ -514,6 +517,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                   <span className="c-preds label" role="columnheader" title="Predecessors: row numbers, e.g. 3 or 5SS+2d">Pred.{resizer('preds')}</span>
                   <span className="c-assignee label" role="columnheader">Assignee{resizer('assignee')}</span>
                   <span className="c-pct label" role="columnheader">%{resizer('pct')}</span>
+                  <span className="c-status label" role="columnheader">Status{resizer('status')}</span>
                 </>}
               </div>
             </div>
@@ -735,6 +739,8 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
   const name = task.name || 'Untitled'
   const days = duration(task, week)
   const kids = tasks.filter((t) => t.parentId === task.id).length
+  const asOf = today()
+  const status = workStatus(task, asOf, tasks)
 
   // Tab from the name goes straight to Start, past the row buttons, so a row can be typed in one pass.
   const tabToStart = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -848,6 +854,20 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
         <span className="c-pct" role="gridcell">
           <Cell type="number" min={0} max={100} value={String(task.progress)} label={`Percent complete for ${name}`} className="mono" onCommit={commitPct} disabled={hasChildren} />
         </span>
+        <span className="c-status" role="gridcell">
+          {hasChildren ? (
+            <span className={`wstatus ro ${status}`} title="Rolled up from the subtasks">{WORK_STATUS_NAME[status]}</span>
+          ) : (
+            <select
+              className={`cell wstatus ${status}`}
+              aria-label={`Status of ${name}`}
+              value={status}
+              onChange={(e) => update(statusPatch(task, e.target.value as WorkStatus))}
+            >
+              {WORK_STATUSES.map(([s, label]) => <option key={s} value={s}>{label}</option>)}
+            </select>
+          )}
+        </span>
       </>}
     </div>
   )
@@ -879,6 +899,7 @@ function ProjectRow({ project, summary, show, dispatch }: {
         <span className="c-preds" role="gridcell" />
         <span className="c-assignee ro muted" role="gridcell">Whole project</span>
         <span className="c-pct mono ro" role="gridcell">{summary.progress}</span>
+        <span className="c-status" role="gridcell" />
       </>}
     </div>
   )
