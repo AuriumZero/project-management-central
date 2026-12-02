@@ -84,6 +84,45 @@ export function stakeholdersFor(project: Project, taskId: string): { stakeholder
   return found.sort((a, b) => Number(a.role !== 'owns') - Number(b.role !== 'owns'))
 }
 
+/** Trims free-text entries and drops blanks and repeats (ignoring case). */
+export function cleanOther(items: string[]): string[] {
+  const seen = new Set<string>()
+  return items.map((x) => x.trim()).filter((x) => {
+    const k = x.toLowerCase()
+    if (!x || seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/** Turns typed lines into free-text entries; an empty list is left off the stakeholder. */
+export function withOther(s: Stakeholder, side: 'ownsOther' | 'affectedOther', items: string[]): Stakeholder {
+  const clean = cleanOther(items)
+  const { [side]: _old, ...rest } = s
+  return clean.length ? { ...rest, [side]: clean } : rest
+}
+
+export type StakeSortKey = 'name' | 'influence' | 'interest'
+export interface StakeSort { key: StakeSortKey; dir: 1 | -1 }
+
+const LEVEL: Record<Impact, number> = { low: 0, medium: 1, high: 2 }
+
+/**
+ * Stakeholders in the chosen order. Influence and interest break ties with
+ * each other (so High/High comes before High/Low), then with the order they
+ * were added.
+ */
+export function sortStakeholders(list: Stakeholder[], sort: StakeSort | null): Stakeholder[] {
+  if (!sort) return list
+  const at = new Map(list.map((s, i) => [s.id, i]))
+  const cmp = (a: Stakeholder, b: Stakeholder): number => {
+    if (sort.key === 'name') return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+    const other = sort.key === 'influence' ? 'interest' : 'influence'
+    return LEVEL[a[sort.key]] - LEVEL[b[sort.key]] || LEVEL[a[other]] - LEVEL[b[other]]
+  }
+  return [...list].sort((a, b) => cmp(a, b) * sort.dir || at.get(a.id)! - at.get(b.id)!)
+}
+
 /** Drops links to tasks that no longer exist, and repeats. */
 export function keepLinks(s: Stakeholder, taskIds: Set<string>): Stakeholder {
   const clean = (ids: string[]) => [...new Set(ids)].filter((id) => taskIds.has(id))

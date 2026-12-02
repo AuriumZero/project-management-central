@@ -4,7 +4,7 @@ import type { CustomHoliday } from './calendar'
 import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
-import { keepLinks } from './stakeholders'
+import { cleanOther, keepLinks } from './stakeholders'
 import type { AppState, Baseline, Dependency, Project, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -195,6 +195,9 @@ export function parseBackup(text: string): AppState | string {
       interest: oneOf(IMPACTS.map(([i]) => i), s.interest, 'medium'),
       owns: ids(s.owns),
       affectedBy: ids(s.affectedBy),
+      // Free-text entries came later; files saved before them have none.
+      ...otherItems('ownsOther', s.ownsOther),
+      ...otherItems('affectedOther', s.affectedOther),
       notes: str(s.notes),
     }, taskIds))
     return {
@@ -230,6 +233,12 @@ function parseRiskHistory(items: unknown[]): RiskChange[] {
     ...(typeof c.from === 'string' ? { from: c.from } : {}),
     ...(typeof c.to === 'string' ? { to: c.to } : {}),
   }))
+}
+
+/** Free-text stakeholder entries: trimmed, blanks and repeats dropped, left out when empty. */
+function otherItems<K extends 'ownsOther' | 'affectedOther'>(key: K, value: unknown): Partial<Record<K, string[]>> {
+  const items = cleanOther(Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : [])
+  return items.length ? ({ [key]: items } as Partial<Record<K, string[]>>) : {}
 }
 
 /** Version 1 stored predecessors as bare ids, which meant finish-to-start. */
