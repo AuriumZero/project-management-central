@@ -234,6 +234,24 @@ describe('App', () => {
     expect(saved.projects[0]).toMatchObject({ usHolidays: true, customHolidays: [{ name: 'Christmas Eve', date: '2026-12-24', yearly: true }] })
   })
 
+  it('flags overdue tasks and baseline slips in the task list and on the chart', async () => {
+    const user = userEvent.setup()
+    const state = seedOnPlan()
+    const p = state.projects[0]
+    const late = fromDay(today() - 3)
+    p.tasks = p.tasks.map((t) => (t.name === 'Wireframes' ? { ...t, start: fromDay(today() - 6), end: late, progress: 50 } : t))
+    render(<App initialState={state} />)
+    const row = (name: string) => screen.getByDisplayValue(name).closest<HTMLElement>('[role=row]')!
+    expect(within(row('Wireframes')).getByRole('img', { name: /^Overdue: .*3 days ago, and is 50% done/ })).toHaveTextContent('3d over')
+    expect(within(row('Design review')).getByRole('img', { name: /^Slipped 2 working days from the baseline/ })).toHaveTextContent('+2d')
+    const bar = screen.getAllByTitle(/^Wireframes/).find((el) => el.classList.contains('bar'))!
+    expect(bar).toHaveClass('overdue')
+    await user.click(screen.getByRole('button', { name: 'Flags' }))
+    expect(within(row('Design review')).queryByRole('img')).not.toBeInTheDocument()
+    expect(bar).not.toHaveClass('overdue')
+    expect(localStorage.getItem('pmc.ui.flags')).toBe('0')
+  })
+
   it('highlights the critical path', async () => {
     // Which branch drives the finish depends on where weekends fall, so pin the sample to a Monday.
     const user = userEvent.setup()
@@ -245,7 +263,7 @@ describe('App', () => {
     // Wireframes → Visual design → Design review → Front end → QA → Launch drives the finish.
     for (const name of ['Wireframes', 'Visual design', 'Design review', 'Front end', 'QA & fixes', 'Launch']) expect(bar(name)).toHaveClass('crit')
     expect(bar('Content migration')).not.toHaveClass('crit')
-    expect(bar('Content migration')).toHaveAttribute('title', expect.stringMatching(/working days? of slack$/))
+    expect(bar('Content migration')).toHaveAttribute('title', expect.stringMatching(/working days? of slack(\n|$)/))
     expect(localStorage.getItem('pmc.ui.critical')).toBe('1')
   })
 

@@ -95,6 +95,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   const [toastMsg, setToastMsg] = useState<ToastState | null>(null)
   const [critical, setCritical] = usePref('pmc.ui.critical', false)
   const [showBaseline, setShowBaseline] = usePref('pmc.ui.baseline', true)
+  const [flags, setFlags] = usePref('pmc.ui.flags', true)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -329,6 +330,11 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                         onClick={() => setDialog({ kind: 'baseline' })}
                         title="Save the plan as it is now, then see how far tasks slip from it"
                       >Baseline</button>
+                      <button
+                        aria-pressed={flags}
+                        onClick={() => setFlags((v) => !v)}
+                        title="Flag tasks that are past their finish date, and tasks finishing later than the baseline"
+                      >Flags</button>
                     </div>
                     <div className="seg" role="group" aria-label="History">
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
@@ -429,6 +435,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 details={details}
                 critical={critical}
                 showBaseline={showBaseline}
+                flags={flags}
               />
             )}
           </>
