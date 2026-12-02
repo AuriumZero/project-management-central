@@ -9,6 +9,7 @@ import { fromDay, toDay, today } from './dates'
 import { parseDateText, parsePercent } from './paste'
 import { keepManualStarts, parsePredecessors } from './plan'
 import { makeId } from './storage'
+import { workStatus } from './workStatus'
 import type { Impact, Risk, Task } from './types'
 import { readTickets, TICKET_HEADINGS } from './importTickets'
 import type { TicketField, TicketRow } from './importTickets'
@@ -245,12 +246,19 @@ function readTasks(sheet: SheetData, header: Header<TaskField>, week: Calendar, 
     if (milestone) end = start
     else if (end === null || end < start) end = addWorkdays(start, length - 1, week)
 
-    const said = (at(cells, 'status')?.text ?? '').toLowerCase()
-    const done = /complete|done|finished|closed/.test(said) && !/not|in ?complete/.test(said)
-    const held = /hold|pause|blocked/.test(said)
-    const begun = !held && /progress|started|active|doing|under ?way/.test(said) && !/not/.test(said)
-    const progress = percentOf(at(cells, 'progress')) ?? (done ? 100 : null)
-    const status = (progress ?? 0) >= 100 ? undefined : held ? 'on-hold' as const : begun && !progress ? 'in-progress' as const : undefined
+    // A Status column: the five statuses in the app, plus common synonyms.
+    const said = (at(cells, 'status')?.text ?? '').toLowerCase().trim()
+    const picked = !said ? undefined
+      : /hold|pause|blocked/.test(said) ? 'on-hold' as const
+      : /not ?started|not begun|to ?do/.test(said) ? 'not-started' as const
+      : /complete|done|finished|closed/.test(said) ? 'complete' as const
+      : /progress|started|active|doing|under ?way/.test(said) ? 'in-progress' as const
+      : /schedul|planned|upcoming/.test(said) ? 'scheduled' as const
+      : undefined
+    const progress = percentOf(at(cells, 'progress')) ?? (picked === 'complete' ? 100 : null)
+    // Kept only where it says more than the dates and % do, so it still moves with them.
+    const implied = workStatus({ id, name, parentId, start: fromDay(start), end: fromDay(end), progress: progress ?? 0, deps: [], assignee: '' }, todayDay)
+    const status = picked && picked !== 'complete' && picked !== implied && (progress ?? 0) < 100 ? picked : undefined
     const task: Task = {
       id, name, parentId,
       start: fromDay(start), end: fromDay(end),

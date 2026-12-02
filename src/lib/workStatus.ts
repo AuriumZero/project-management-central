@@ -2,16 +2,15 @@ import { toDay } from './dates'
 import type { Task } from './types'
 
 /**
- * Where a task stands. Most of it follows from the dates and % complete:
- * Complete at 100%, In progress above 0%, and at 0% Scheduled while the start
- * is still ahead, Not started once it has come. In progress at 0% and On hold
- * are set by hand (`Task.status`).
+ * Where a task stands. You pick it in the Status column; until you do, it
+ * follows the dates and % complete: Scheduled while the start is ahead, Not
+ * started once it has come, In progress above 0%. Complete always means 100%.
  */
 export type WorkStatus = 'not-started' | 'scheduled' | 'in-progress' | 'on-hold' | 'complete'
 
 export const WORK_STATUSES: ReadonlyArray<readonly [WorkStatus, string]> = [
-  ['not-started', 'Not started'],
   ['scheduled', 'Scheduled'],
+  ['not-started', 'Not started'],
   ['in-progress', 'In progress'],
   ['on-hold', 'On hold'],
   ['complete', 'Complete'],
@@ -19,11 +18,16 @@ export const WORK_STATUSES: ReadonlyArray<readonly [WorkStatus, string]> = [
 
 export const WORK_STATUS_NAME = Object.fromEntries(WORK_STATUSES) as Record<WorkStatus, string>
 
+/** What the dates and % complete say, for a task with no status picked. */
+function impliedStatus(task: Task, asOf: number): WorkStatus {
+  if (task.progress >= 100) return 'complete'
+  if (task.progress > 0) return 'in-progress'
+  return toDay(task.start) > asOf ? 'scheduled' : 'not-started'
+}
+
 function leafStatus(task: Task, asOf: number): WorkStatus {
   if (task.progress >= 100) return 'complete'
-  if (task.status === 'on-hold') return 'on-hold'
-  if (task.progress > 0 || task.status === 'in-progress') return 'in-progress'
-  return toDay(task.start) > asOf ? 'scheduled' : 'not-started'
+  return task.status ?? impliedStatus(task, asOf)
 }
 
 /** A task's status on `asOf`. A parent's comes from its subtasks. */
@@ -39,31 +43,25 @@ export function workStatus(task: Task, asOf: number, tasks: Task[] = []): WorkSt
   return open.includes('not-started') ? 'not-started' : 'scheduled'
 }
 
-/** The statuses to offer for a task: Scheduled or Not started, whichever its start date allows. */
-export function statusChoices(task: Task, asOf: number): ReadonlyArray<readonly [WorkStatus, string]> {
-  const waiting: WorkStatus = toDay(task.start) > asOf ? 'scheduled' : 'not-started'
-  return WORK_STATUSES.filter(([s]) => s !== (waiting === 'scheduled' ? 'not-started' : 'scheduled'))
+/**
+ * The change to make when a status is picked. Complete sets 100%. Scheduled
+ * and Not started mean nothing is done yet, so they set 0%. In progress and
+ * On hold keep the % unless the task was complete, which reopens it at 0%.
+ */
+export function statusPatch(task: Task, to: WorkStatus): Pick<Task, 'progress' | 'status'> {
+  if (to === 'complete') return { progress: 100, status: undefined }
+  const keep = to === 'in-progress' || to === 'on-hold'
+  return { progress: keep && task.progress < 100 ? task.progress : 0, status: to }
 }
 
 /**
- * The change to make when a status is picked. Complete sets 100%; going back
- * from 100% to anything else starts again from 0%; otherwise % is kept.
+ * Keeps a picked status honest when % complete changes: 100% is Complete, and
+ * work logged on a Scheduled or Not started task makes it In progress.
  */
-export function statusPatch(task: Task, to: WorkStatus): Pick<Task, 'progress' | 'status'> {
-  const reopened = task.progress >= 100 ? 0 : task.progress
-  switch (to) {
-    case 'complete': return { progress: 100, status: undefined }
-    case 'on-hold': return { progress: reopened, status: 'on-hold' }
-    case 'in-progress': return { progress: reopened, status: reopened > 0 ? undefined : 'in-progress' }
-    default: return { progress: 0, status: undefined }
-  }
-}
-
-/** Drops a hand-set status that % complete now says for itself, or contradicts. */
 export function tidyStatus(task: Task): Task {
   if (!('status' in task)) return task
-  const stale = !task.status || task.progress >= 100 || (task.status === 'in-progress' && task.progress > 0)
-  if (!stale) return task
+  const keep = task.status && task.progress < 100
+  if (keep && (task.progress === 0 || task.status === 'in-progress' || task.status === 'on-hold')) return task
   const { status: _status, ...rest } = task
-  return rest
+  return keep ? { ...rest, status: 'in-progress' } : rest
 }

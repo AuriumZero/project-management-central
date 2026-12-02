@@ -36,12 +36,13 @@ describe('importing from Excel', () => {
   it('reads a task Status column, and keeps On hold through an export', async () => {
     const csv = 'Task,Start,Finish,Status,% Complete\nPrint,2026-10-01,2026-10-02,On hold,40\nPost,2026-10-01,2026-10-02,Done,\nPack,2026-10-01,2026-10-02,In progress,\nShip,2026-10-05,2026-10-06,Not started,'
     const read = readPlan(readCsv(csv, 'Plan'), 'weekdays', todayDay)
+    // Ship starts after the import day, so Not started is a choice; Scheduled would follow from the dates.
     expect(read.tasks.map((t) => [t.name, t.progress, t.status])).toEqual([
-      ['Print', 40, 'on-hold'], ['Post', 100, undefined], ['Pack', 0, 'in-progress'], ['Ship', 0, undefined],
+      ['Print', 40, 'on-hold'], ['Post', 100, undefined], ['Pack', 0, 'in-progress'], ['Ship', 0, 'not-started'],
     ])
     const project = { ...seedState(todayDay).projects[0], tasks: schedule(read.tasks, 'weekdays') }
     const back = readPlan(await readWorkbook(planWorkbook(project, todayDay)), 'weekdays', todayDay)
-    expect(back.tasks.map((t) => t.status)).toEqual(['on-hold', undefined, 'in-progress', undefined])
+    expect(back.tasks.map((t) => t.status)).toEqual(['on-hold', undefined, 'in-progress', 'not-started'])
   })
 
   it('reads a Microsoft Project style sheet from a compressed workbook', async () => {

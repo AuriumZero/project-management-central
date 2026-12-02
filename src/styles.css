@@ -457,8 +457,10 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 
 /* Task status */
 .wstatus { --ws: var(--muted); font-size: 12.5px; color: var(--fg) }
-select.wstatus { appearance: none; cursor: pointer; padding-left: 18px; background: radial-gradient(circle at 8px 50%, var(--ws) 0 3.5px, transparent 4px) }
-select.wstatus:focus { background: radial-gradient(circle at 8px 50%, var(--ws) 0 3.5px, transparent 4px), var(--surface) }
+select.wstatus { appearance: none; cursor: pointer; padding: 3px 20px 3px 18px; border-color: var(--line); background:
+  radial-gradient(circle at 8px 50%, var(--ws) 0 3.5px, transparent 4px),
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a909c' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 6px center }
+select.wstatus:focus { background-color: var(--surface) }
 span.wstatus { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--muted) }
 span.wstatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ws) }
 .wstatus.scheduled { --ws: var(--base) }

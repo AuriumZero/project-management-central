@@ -11,7 +11,7 @@ import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { stakeholdersFor } from '../lib/stakeholders'
 import { makeId } from '../lib/storage'
-import { statusChoices, statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
+import { statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
 import type { AppState, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
@@ -204,7 +204,7 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
             disabled={hasKids}
             onChange={(e) => setDraft((d) => tidyStatus({ ...d, ...statusPatch(d, e.target.value as WorkStatus) }))}
           >
-            {(hasKids ? WORK_STATUSES : statusChoices(draft, today())).map(([s, label]) => <option key={s} value={s}>{label}</option>)}
+            {WORK_STATUSES.map(([s, label]) => <option key={s} value={s}>{label}</option>)}
           </select>
         </Field>
         <label className="field check">

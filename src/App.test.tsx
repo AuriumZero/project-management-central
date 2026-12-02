@@ -257,7 +257,13 @@ describe('App', () => {
     if (screen.queryByRole('button', { name: 'Show columns' })) await user.click(screen.getByRole('button', { name: 'Show columns' }))
     const status = screen.getByLabelText('Status of Front end') as HTMLSelectElement
     expect(status).toHaveValue('scheduled')
-    await user.selectOptions(status, 'on-hold')
+    // Any status can be picked, whatever the dates say.
+    await user.selectOptions(status, 'not-started')
+    expect(screen.getByLabelText('Status of Front end')).toHaveValue('not-started')
+    await user.selectOptions(screen.getByLabelText('Status of Front end'), 'in-progress')
+    expect(screen.getByLabelText('Status of Front end')).toHaveValue('in-progress')
+    expect(screen.getByLabelText('Percent complete for Front end')).toHaveValue(0)
+    await user.selectOptions(screen.getByLabelText('Status of Front end'), 'on-hold')
     expect(screen.getByLabelText('Status of Front end')).toHaveValue('on-hold')
     await user.selectOptions(screen.getByLabelText('Status of Front end'), 'complete')
     expect(screen.getByLabelText('Percent complete for Front end')).toHaveValue(100)

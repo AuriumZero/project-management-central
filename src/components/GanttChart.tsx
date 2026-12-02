@@ -4,7 +4,7 @@ import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
 import { finishVariance, formatVariance } from '../lib/baseline'
 import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
 import { criticalTasks, slack } from '../lib/critical'
-import { statusChoices, statusPatch, WORK_STATUS_NAME, workStatus } from '../lib/workStatus'
+import { statusPatch, WORK_STATUS_NAME, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
 import { describeFlags, hasFlags, NO_FLAGS, taskFlags } from '../lib/flags'
 import type { TaskFlags } from '../lib/flags'
@@ -94,7 +94,7 @@ function columns(details: boolean, narrow: boolean, sized: Record<string, number
     preds: w('preds', 84),
     assignee: w('assignee', 96),
     pct: w('pct', 46),
-    status: w('status', 112),
+    status: w('status', 128),
   }
 }
 
@@ -864,7 +864,7 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
               value={status}
               onChange={(e) => update(statusPatch(task, e.target.value as WorkStatus))}
             >
-              {statusChoices(task, asOf).map(([s, label]) => <option key={s} value={s}>{label}</option>)}
+              {WORK_STATUSES.map(([s, label]) => <option key={s} value={s}>{label}</option>)}
             </select>
           )}
         </span>
