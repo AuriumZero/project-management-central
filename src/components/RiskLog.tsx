@@ -1,11 +1,15 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, Dispatch, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
+import { formatDay, fromDay, toDay, today } from '../lib/dates'
 import { parseClipboard, parsePercent } from '../lib/paste'
+import { describeChange, orderRisks, RISK_ORDERS } from '../lib/riskHistory'
+import type { RiskOrder } from '../lib/riskHistory'
 import { makeId } from '../lib/storage'
 import { IMPACTS, RISK_KINDS } from '../lib/types'
 import type { Impact, Project, Risk, RiskKind } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { clampColumn, ColumnResizer, fitColumn, useColumnWidths } from './ColumnResizer'
+import { Field, Modal } from './Modal'
 
 export interface RiskLogHandle {
   /** Adds a row and puts the cursor in its name. */
@@ -31,14 +35,30 @@ const COLUMNS: { key: SortKey; cls: string; label: string; title?: string }[] = 
   { key: 'notes', cls: 'r-notes', label: 'Notes' },
 ]
 /** Starting widths in pixels. Notes also takes up any spare room so the table fills its box. */
-const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 92, 'r-impact': 96, 'r-likely': 104, 'r-notes': 240, 'r-actions': 48 }
+const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 92, 'r-impact': 96, 'r-likely': 104, 'r-notes': 240, 'r-actions': 92 }
 const RESIZABLE = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
 const COLUMNS_KEY = 'pmc.ui.riskColumns'
 
 /** Columns a paste fills, left to right. */
 const PASTE_COLUMNS = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
 
-const newRisk = (): Risk => ({ id: makeId(), name: 'New risk', kind: 'risk', impact: 'medium', likelihood: 50, notes: '' })
+const newRisk = (): Risk => ({ id: makeId(), name: 'New risk', kind: 'risk', impact: 'medium', likelihood: 50, notes: '', logged: fromDay(today()) })
+
+type Show = 'open' | 'closed' | 'all'
+const SHOW_KEY = 'pmc.ui.riskShow'
+const ORDER_KEY = 'pmc.ui.riskOrder'
+function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const v = localStorage.getItem(key)
+    if (v && (allowed as readonly string[]).includes(v)) return v as T
+  } catch { /* storage blocked */ }
+  return fallback
+}
+function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* not critical */ }
+}
+
+const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 
 /** Rows in the chosen order; ties keep the order they were logged in. */
 export function sortRisks(risks: Risk[], sort: Sort | null): Risk[] {
@@ -87,12 +107,24 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const table = useRef<HTMLTableElement>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [sort, setSort] = useState<Sort | null>(null)
-  const rows = sortRisks(risks, sort)
+  const [show, setShowState] = useState<Show>(() => remembered(SHOW_KEY, ['open', 'closed', 'all'] as const, 'open'))
+  const [order, setOrderState] = useState<RiskOrder>(() => remembered(ORDER_KEY, RISK_ORDERS.map(([o]) => o), 'own'))
+  const setShow = (v: Show) => { setShowState(v); remember(SHOW_KEY, v) }
+  const setOrder = (v: RiskOrder) => { setOrderState(v); setSort(null); remember(ORDER_KEY, v) }
+  const [closing, setClosing] = useState<Risk | null>(null)
+  const [historyOf, setHistoryOf] = useState<string | null>(null)
+  const openCount = risks.filter((r) => !r.closed).length
+  const closedCount = risks.length - openCount
+  const shown = risks.filter((r) => (show === 'all' ? true : show === 'open' ? !r.closed : !!r.closed))
+  const rows = sort ? sortRisks(shown, sort) : orderRisks(shown, order)
+  // Rows move by drag or arrow keys only in your own order.
+  const reordered = Boolean(sort) || order !== 'own'
   const numById = new Map(risks.map((r, i) => [r.id, i + 1]))
 
   const addRisk = () => {
     const risk = newRisk()
     dispatch({ type: 'addRisk', risk })
+    if (show === 'closed') setShow('open')
     setFocusId(risk.id)
   }
 
@@ -139,7 +171,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const [focusGrip, setFocusGrip] = useState<string | null>(null)
 
   const startDrag = (e: ReactPointerEvent<HTMLButtonElement>, risk: Risk) => {
-    if (e.button !== 0 || sort) return
+    if (e.button !== 0 || reordered) return
     e.preventDefault()
     const grip = e.currentTarget
     grip.setPointerCapture(e.pointerId)
@@ -172,7 +204,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
 
   // Arrow keys on a row's ID move it up or down one place.
   const moveByKey = (e: KeyboardEvent<HTMLButtonElement>, risk: Risk) => {
-    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || sort) return
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || reordered) return
     e.preventDefault()
     const i = risks.indexOf(risk)
     if (e.key === 'ArrowUp' && i > 0) dispatch({ type: 'reorderRisk', id: risk.id, before: risks[i - 1].id })
@@ -262,7 +294,23 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     )
   }
 
+  const viewed = historyOf ? risks.find((r) => r.id === historyOf) : undefined
   return (
+    <>
+    <div className="risk-bar">
+      <div className="seg" role="group" aria-label="Show">
+        <button aria-pressed={show === 'open'} onClick={() => setShow('open')}>Open {openCount}</button>
+        <button aria-pressed={show === 'closed'} onClick={() => setShow('closed')}>Closed {closedCount}</button>
+        <button aria-pressed={show === 'all'} onClick={() => setShow('all')}>All</button>
+      </div>
+      <label className="risk-order">
+        <span>Sort by</span>
+        <select className="input" value={sort ? '' : order} onChange={(e) => setOrder(e.target.value as RiskOrder)}>
+          {sort && <option value="">{COLUMNS.find((c) => c.key === sort.key)!.label} ({sort.dir === 1 ? 'ascending' : 'descending'})</option>}
+          {RISK_ORDERS.map(([o, label]) => <option key={o} value={o}>{label}</option>)}
+        </select>
+      </label>
+    </div>
     <div className="risks" ref={box}>
       {drag && <div className="drop-line" style={{ top: drag.y - 1, left: 0 }} aria-hidden="true" />}
       <table className="risk-table" ref={table} style={{ width: tableWidth }} onKeyDown={onKeyDown} onPaste={onPaste} aria-label="Risks and issues">
@@ -291,18 +339,96 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
               num={numById.get(risk.id)!}
               dispatch={dispatch}
               toast={toast}
-              sorted={Boolean(sort)}
+              sorted={reordered}
+              onClose={() => setClosing(risk)}
+              onHistory={() => setHistoryOf(risk.id)}
               dragging={drag?.id === risk.id}
               onGrab={(e) => startDrag(e, risk)}
               onGripKey={(e) => moveByKey(e, risk)}
             />
           ))}
+          {rows.length === 0 && (
+            <tr><td colSpan={7} className="risk-empty">
+              {show === 'open' ? `No open risks or issues. ${closedCount} closed.` : 'Nothing has been closed yet.'}
+            </td></tr>
+          )}
         </tbody>
       </table>
       <div className="g-add">
         <button className="btn ghost small" onClick={addRisk}>+ Add risk</button>
       </div>
     </div>
+    {closing && (
+      <CloseRiskDialog
+        risk={closing}
+        onCancel={() => setClosing(null)}
+        onClose={(resolution) => {
+          dispatch({ type: 'closeRisk', id: closing.id, on: fromDay(today()), resolution })
+          toast(`Closed ${closing.name || 'it'}.${show === 'open' ? ' Find it under Closed.' : ''}`)
+          setClosing(null)
+        }}
+      />
+    )}
+    {viewed && (
+      <RiskHistoryDialog
+        risk={viewed}
+        num={numById.get(viewed.id)!}
+        onDone={() => setHistoryOf(null)}
+        onReopen={() => { dispatch({ type: 'reopenRisk', id: viewed.id, on: fromDay(today()) }); toast(`Reopened ${viewed.name || 'it'}`) }}
+      />
+    )}
+    </>
+  )
+}
+
+function CloseRiskDialog({ risk, onCancel, onClose }: { risk: Risk; onCancel: () => void; onClose: (resolution: string) => void }) {
+  const [resolution, setResolution] = useState('')
+  return (
+    <Modal
+      title={`Close ${risk.kind === 'issue' ? 'issue' : 'risk'}`}
+      onClose={onCancel}
+      onSubmit={() => onClose(resolution)}
+      footer={<div className="r">
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <button className="btn primary">Close it</button>
+      </div>}
+    >
+      <p><b>{risk.name || 'Untitled'}</b></p>
+      <Field label="Resolution">
+        <textarea className="input" rows={3} value={resolution} placeholder={risk.kind === 'issue' ? 'How it was resolved' : 'Why it no longer applies, e.g. passed without happening, or mitigated'} onChange={(e) => setResolution(e.target.value)} />
+      </Field>
+      <p className="note">It stays in the log with its history, under Closed, and can be reopened.</p>
+    </Modal>
+  )
+}
+
+function RiskHistoryDialog({ risk, num, onDone, onReopen }: { risk: Risk; num: number; onDone: () => void; onReopen: () => void }) {
+  const entries = [...(risk.history ?? [])].reverse()
+  return (
+    <Modal
+      title={`History of R${num}`}
+      onClose={onDone}
+      onSubmit={onDone}
+      footer={<>
+        {risk.closed && <button type="button" className="btn" onClick={onReopen}>Reopen</button>}
+        <div className="r"><button className="btn primary">Done</button></div>
+      </>}
+    >
+      <p><b>{risk.name || 'Untitled'}</b></p>
+      <p className="note">
+        {risk.closed ? `Closed ${longDay(risk.closed)}${risk.resolution ? `: ${risk.resolution.replace(/[.!?]$/, '')}` : ''}.` : 'Open.'}
+        {risk.logged ? ` Logged ${longDay(risk.logged)}.` : ''}
+      </p>
+      {entries.length ? (
+        <ol className="risk-history">
+          {entries.map((c, i) => (
+            <li key={i}><span className="mono">{longDay(c.on)}</span>{describeChange(c)}</li>
+          ))}
+        </ol>
+      ) : (
+        <p className="note">No changes recorded yet. Changes to the type, impact, likelihood or name are recorded from now on.</p>
+      )}
+    </Modal>
   )
 }
 
@@ -315,16 +441,18 @@ interface RiskRowProps {
   dragging: boolean
   onGrab: (e: ReactPointerEvent<HTMLButtonElement>) => void
   onGripKey: (e: KeyboardEvent<HTMLButtonElement>) => void
+  onClose: () => void
+  onHistory: () => void
 }
 
-function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripKey }: RiskRowProps) {
+function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripKey, onClose, onHistory }: RiskRowProps) {
   const [armed, setArmed] = useState(false)
   useEffect(() => {
     if (!armed) return
     const id = setTimeout(() => setArmed(false), 4000)
     return () => clearTimeout(id)
   }, [armed])
-  const update = (patch: Partial<Omit<Risk, 'id'>>) => dispatch({ type: 'updateRisk', id: risk.id, patch })
+  const update = (patch: Partial<Omit<Risk, 'id'>>) => dispatch({ type: 'updateRisk', id: risk.id, patch, on: fromDay(today()) })
   const name = risk.name || 'Untitled'
 
   const commitLikelihood = (v: string) => {
@@ -334,7 +462,7 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
   }
 
   return (
-    <tr data-id={risk.id} className={dragging ? 'row-dragging' : undefined}>
+    <tr data-id={risk.id} className={[dragging && 'row-dragging', risk.closed && 'closed'].filter(Boolean).join(' ') || undefined}>
       <td className="r-id mono">
         <button
           className="grip"
@@ -342,11 +470,12 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
           onPointerDown={onGrab}
           onKeyDown={onGripKey}
           aria-label={`Move ${risk.name || 'Untitled'}: drag, or press the up and down arrow keys`}
-          title={sorted ? 'Turn sorting off (click the sorted heading until the arrow goes) to move rows' : 'Drag to move this row'}
+          title={sorted ? 'Sort by Your order to move rows' : 'Drag to move this row'}
         >R{num}</button>
       </td>
       <td className="r-name">
         <TextCell value={risk.name} label={`Risk ${num}`} onCommit={(v) => v.trim() ? update({ name: v.trim() }) : toast('A risk needs a name.')} />
+        {risk.closed && <span className="closed-note">Closed {longDay(risk.closed)}{risk.resolution ? `: ${risk.resolution}` : ''}</span>}
       </td>
       <td className="r-kind">
         <select
@@ -380,6 +509,12 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
         <NotesCell value={risk.notes} label={`Notes for ${name}`} onCommit={(v) => update({ notes: v })} />
       </td>
       <td className="r-actions">
+        {!armed && <>
+          {risk.closed
+            ? <button className="row-btn" onClick={() => { dispatch({ type: 'reopenRisk', id: risk.id, on: fromDay(today()) }); toast(`Reopened ${name}`) }} aria-label={`Reopen ${name}`} title="Reopen">↺</button>
+            : <button className="row-btn" onClick={onClose} aria-label={`Close ${name}`} title="Close out, keeping its history">✓</button>}
+          <button className="row-btn" onClick={onHistory} aria-label={`History of ${name}`} title="History">🕘</button>
+        </>}
         {armed
           ? <button className="row-btn confirm" onClick={() => dispatch({ type: 'deleteRisk', id: risk.id })} aria-label={`Confirm delete ${name}`}>Delete?</button>
           : <button className="row-btn danger" onClick={() => setArmed(true)} aria-label={`Delete ${name}`} title="Delete">🗑</button>}

@@ -5,7 +5,7 @@ import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
 import { keepLinks } from './stakeholders'
-import type { AppState, Baseline, Dependency, Project, Risk, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, Dependency, Project, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
 export const STORAGE_KEY = 'pmc.v1'
@@ -180,6 +180,9 @@ export function parseBackup(text: string): AppState | string {
       impact: oneOf(IMPACTS.map(([i]) => i), r.impact, 'medium'),
       likelihood: Math.min(100, Math.max(0, Math.round(Number(r.likelihood) || 0))),
       notes: str(r.notes),
+      ...(isValidDate(r.logged) ? { logged: r.logged } : {}),
+      ...(isValidDate(r.closed) ? { closed: r.closed, ...(str(r.resolution).trim() ? { resolution: str(r.resolution).trim() } : {}) } : {}),
+      ...(Array.isArray(r.history) && r.history.length ? { history: parseRiskHistory(r.history) } : {}),
     }))
     const ids = (value: unknown) => (Array.isArray(value) ? value : []).filter((x): x is string => typeof x === 'string')
     // Files saved before the register existed have none, and links to deleted tasks are dropped.
@@ -217,6 +220,16 @@ export function parseBackup(text: string): AppState | string {
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
   return { v: 3, current, projects }
+}
+
+const RISK_FIELDS = ['name', 'kind', 'impact', 'likelihood', 'closed', 'reopened'] as const
+function parseRiskHistory(items: unknown[]): RiskChange[] {
+  return items.filter(isObj).filter((c) => isValidDate(c.on) && RISK_FIELDS.includes(c.field as RiskChange['field'])).map((c) => ({
+    on: c.on as string,
+    field: c.field as RiskChange['field'],
+    ...(typeof c.from === 'string' ? { from: c.from } : {}),
+    ...(typeof c.to === 'string' ? { to: c.to } : {}),
+  }))
 }
 
 /** Version 1 stored predecessors as bare ids, which meant finish-to-start. */

@@ -24,6 +24,7 @@ const name = (t: { name: string }) => t.name.trim() || 'Untitled task'
 export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdueTickets, asOf = today() }: DashboardProps) {
   const d = useMemo(() => dashboard(project, asOf), [project, asOf])
   const { health, tickets } = d
+  const openRisks = project.risks.filter((r) => !r.closed).length
   const year = new Date(asOf * 86_400_000).getUTCFullYear()
   const day = (n: number) => formatDay(n, new Date(n * 86_400_000).getUTCFullYear() === year
     ? { month: 'short', day: 'numeric' }
@@ -200,7 +201,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
 
       <section className="dash-card" aria-labelledby="dash-risks">
         <header>
-          <h2 id="dash-risks">Top risks and issues{project.risks.length > 0 && <span className="n">{project.risks.length}</span>}</h2>
+          <h2 id="dash-risks">Top risks and issues{openRisks > 0 && <span className="n">{openRisks}</span>}</h2>
           <button className="btn ghost small" onClick={() => onView('risks')}>Open log</button>
         </header>
         {d.risks.length ? (
@@ -218,7 +219,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
             ))}
           </ul>
         ) : (
-          <p className="note">No risks or issues logged.</p>
+          <p className="note">{project.risks.length ? 'No open risks or issues.' : 'No risks or issues logged.'}</p>
         )}
       </section>
     </div>

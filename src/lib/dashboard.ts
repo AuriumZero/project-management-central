@@ -109,7 +109,7 @@ export function dashboard(project: Project, asOf: number, limits = { milestones:
     milestonesTotal: allMilestones.length,
     overdue,
     dueSoon,
-    risks: [...project.risks].sort((a, b) => riskScore(b) - riskScore(a)).slice(0, limits.risks),
+    risks: project.risks.filter((r) => !r.closed).sort((a, b) => riskScore(b) - riskScore(a)).slice(0, limits.risks),
     tickets: {
       open: open.length,
       byStatus: STATUSES.filter(([s]) => s !== 'done').map(([status, label]) => ({ status, label, count: open.filter((k) => k.status === status).length })),
