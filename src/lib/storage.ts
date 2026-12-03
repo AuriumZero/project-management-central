@@ -58,7 +58,7 @@ export function seedState(todayDay = today()): AppState {
     risk('Old blog URLs break on launch', 'medium', 40, 'Redirect map is in ticket WEB-5.'),
     risk('Front-end developer on leave for a week in October', 'medium', 100, 'Already confirmed, so this is an issue. Alex covers code review.'),
     { ...risk('Product data from the old CMS exports cleanly', 'medium', 30, 'If it doesn\'t, product pages need a manual clean-up pass.'), kind: 'assumption' },
-    { ...risk('Launch on the new CMS rather than a staged migration', 'high', 50, 'Agreed with the sponsor at kick-off. Keeps one codebase to support.'), kind: 'decision' },
+    { ...risk('Big-bang launch or staged migration', 'high', 50, 'Morgan to decide before the design review. Staged is safer but means running both sites for a month.'), kind: 'decision' },
   ]
   const person = (name: string, role: string, influence: Stakeholder['influence'], interest: Stakeholder['interest'], owns: string[], affectedBy: string[], notes = ''): Stakeholder =>
     ({ id: makeId(), name, role, contact: '', influence, interest, owns: owns.map((k) => id[k]), affectedBy: affectedBy.map((k) => id[k]), notes })

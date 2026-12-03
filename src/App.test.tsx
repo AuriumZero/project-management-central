@@ -42,6 +42,16 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('calls out decisions that need making and opens them in the RAID log', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedState()} />)
+    const decisions = screen.getByRole('region', { name: /^Decisions needed/ })
+    await user.click(within(decisions).getByRole('button', { name: /Big-bang launch/ }))
+    expect(screen.getByRole('tab', { name: 'RAID log' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'Decisions 1' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)).toEqual(['Big-bang launch or staged migration'])
+  })
+
   it('switches between light and dark, and remembers the choice', async () => {
     const user = renderApp()
     const theme = screen.getByRole('group', { name: 'Theme' })
@@ -191,10 +201,10 @@ describe('App', () => {
     expect(screen.getByLabelText('Type of Front-end developer on leave for a week in October')).toHaveValue('issue')
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
     expect(names()[0]).toBe('Product data from the old CMS exports cleanly')
-    expect(names().at(-1)).toBe('Launch on the new CMS rather than a staged migration')
+    expect(names().at(-1)).toBe('Big-bang launch or staged migration')
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
     expect(names()[0]).toBe('Front-end developer on leave for a week in October')
-    expect(names().at(-1)).toBe('Launch on the new CMS rather than a staged migration')
+    expect(names().at(-1)).toBe('Big-bang launch or staged migration')
     await user.click(screen.getByRole('button', { name: /^ID/ }))
     await user.click(screen.getByRole('button', { name: '+ Item' }))
     await user.paste('Supplier goes bust\tRisk\tHigh\t10%\nPrinter broke\tIssue\tlow\t100%\tReplaced it')
@@ -252,7 +262,7 @@ describe('App', () => {
     expect(types.getByRole('button', { name: 'Assumptions 1' })).toBeInTheDocument()
 
     await user.click(types.getByRole('button', { name: 'Decisions 1' }))
-    expect(names()).toEqual(['Launch on the new CMS rather than a staged migration'])
+    expect(names()).toEqual(['Big-bang launch or staged migration'])
     expect(screen.queryByLabelText(/^Likelihood of Launch/)).not.toBeInTheDocument()
     expect(localStorage.getItem('pmc.ui.riskType')).toBe('decision')
 
@@ -262,11 +272,11 @@ describe('App', () => {
     expect(screen.getByLabelText('Item D2')).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('Type of New decision'), 'assumption')
-    expect(names()).toEqual(['Launch on the new CMS rather than a staged migration'])
+    expect(names()).toEqual(['Big-bang launch or staged migration'])
     await user.click(types.getByRole('button', { name: 'All types' }))
     expect(names()).toHaveLength(6)
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'impact')
-    expect(names().slice(0, 2)).toEqual(['Content owners are slow to sign off copy', 'Launch on the new CMS rather than a staged migration'])
+    expect(names().slice(0, 2)).toEqual(['Content owners are slow to sign off copy', 'Big-bang launch or staged migration'])
   })
 
   it('resizes risk register columns', async () => {
@@ -351,7 +361,7 @@ describe('App', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'triage')
     expect(names()).toEqual([
       'Content owners are slow to sign off copy', 'Old blog URLs break on launch', 'Product data from the old CMS exports cleanly',
-      'Front-end developer on leave for a week in October', 'Launch on the new CMS rather than a staged migration',
+      'Front-end developer on leave for a week in October', 'Big-bang launch or staged migration',
     ])
 
     await user.click(screen.getByRole('button', { name: 'Close Old blog URLs break on launch' }))
@@ -699,9 +709,13 @@ describe('Status report', () => {
     expect(text.value).toContain('SUMMARY\nSign-off next week')
     await user.selectOptions(within(dialog).getByLabelText('Report on'), 'Whole project')
     expect(text.value).toMatch(/^Website relaunch \(example\)\n/)
-    expect(text.value).toContain('RISKS AND ISSUES')
-    await user.click(within(dialog).getByLabelText('RAID log'))
-    expect(text.value).not.toContain('RISKS AND ISSUES')
+    expect(text.value).toContain('\nRISKS\n')
+    expect(text.value).toContain('\nDECISIONS NEEDED\n')
+    await user.click(within(dialog).getByLabelText('Risks'))
+    expect(text.value).not.toContain('\nRISKS\n')
+    expect(text.value).toContain('\nASSUMPTIONS\n')
+    await user.click(within(dialog).getByLabelText('Decisions needed'))
+    expect(text.value).not.toContain('DECISIONS NEEDED')
 
     await user.click(within(dialog).getByRole('button', { name: 'Copy report' }))
     expect(await navigator.clipboard.readText()).toBe(text.value)

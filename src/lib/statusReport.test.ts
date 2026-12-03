@@ -41,7 +41,7 @@ describe('report scope', () => {
 describe('statusReport', () => {
   it('reports the whole project against the baseline', () => {
     const p = sample()
-    const text = statusReport(p, { scope: '', asOf, tickets: true, risks: true })
+    const text = statusReport(p, { scope: '', asOf, tickets: true, raid: { risk: true, issue: true, decision: true } })
     expect(text).toMatch(/^Website relaunch \(example\)\nStatus report, Wednesday, December 2, 2026/)
     expect(text).toContain('Overall: AT RISK (finishing 2 working days later than the baseline)')
     expect(text).toContain('Schedule: Nov 20 – Jan 6, 2027 (baseline Nov 20 – Jan 4, 2027, 2d late)')
@@ -54,7 +54,10 @@ describe('statusReport', () => {
     expect(text).toContain('COMPLETED\n• Stakeholder interviews (Alex): finished Nov 24')
     expect(text).toContain('6 open: 2 backlog, 2 to do, 2 in progress')
     expect(text).toContain('• WEB-5 Old blog URLs return 404 [Backlog, urgent, due Dec 16]')
-    expect(text).toContain('RISKS AND ISSUES\n• Front-end developer on leave')
+    expect(text).toContain('RISKS\n• Content owners are slow to sign off copy (60% likely, high impact)')
+    expect(text).toContain('ISSUES\n• Front-end developer on leave')
+    expect(text).toContain('DECISIONS NEEDED\n• Big-bang launch or staged migration (high impact)')
+    expect(text).not.toContain('ASSUMPTIONS')
   })
 
   it('details one parent task and its subtasks', () => {

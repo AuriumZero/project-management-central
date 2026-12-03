@@ -3,7 +3,7 @@ import { takeBaseline } from './baseline'
 import { dashboard, relativeDays } from './dashboard'
 import { toDay } from './dates'
 import { seedState } from './storage'
-import type { Project, Task, Ticket } from './types'
+import type { Project, Risk, Task, Ticket } from './types'
 
 const asOf = toDay('2026-12-02') // a Wednesday
 
@@ -71,6 +71,15 @@ describe('dashboard', () => {
     expect(d.tickets.byStatus.map((s) => s.count)).toEqual([1, 2, 1])
     expect(d.tickets.notable.map((k) => k.num)).toEqual([3, 4, 2])
   })
+})
+
+it('lists open decisions still to be made, high impact first', () => {
+  const d = (name: string, impact: Risk['impact'], extra: Partial<Risk> = {}): Risk => ({ id: name, name, kind: 'decision', impact, likelihood: 50, notes: '', ...extra })
+  const p = project([], { risks: [d('a', 'low'), d('b', 'high'), d('c', 'high', { closed: '2026-12-01' }), { ...d('r', 'high'), kind: 'risk' }, d('e', 'medium')] })
+  const out = dashboard(p, asOf)
+  expect(out.decisions.map((r) => r.name)).toEqual(['b', 'e', 'a'])
+  expect(out.decisionsOpen).toBe(3)
+  expect(out.risks.map((r) => r.name)).toEqual(['r'])
 })
 
 it('puts the biggest risks first', () => {
