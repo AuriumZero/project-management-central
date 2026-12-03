@@ -10,7 +10,7 @@ import { parseDateText, parsePercent } from './paste'
 import { keepManualStarts, parsePredecessors } from './plan'
 import { makeId } from './storage'
 import { workStatus } from './workStatus'
-import type { Impact, Risk, Task } from './types'
+import type { Impact, Risk, RiskKind, Task } from './types'
 import { readTickets, TICKET_HEADINGS } from './importTickets'
 import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
@@ -43,7 +43,7 @@ const TASK_HEADINGS: [TaskField, string[]][] = [
 ]
 
 const RISK_HEADINGS: [RiskField, string[]][] = [
-  ['name', ['riskorissue', 'riskissue', 'risk', 'issue', 'riskdescription', 'issuedescription', 'title', 'name', 'description', 'summary']],
+  ['name', ['item', 'raiditem', 'riskorissue', 'riskissue', 'risk', 'issue', 'assumption', 'decision', 'riskdescription', 'issuedescription', 'title', 'name', 'description', 'summary']],
   ['kind', ['type', 'classification', 'category', 'kind']],
   ['impact', ['impact', 'severity', 'consequence']],
   ['likelihood', ['likelihood', 'probability', 'possibility', 'chance']],
@@ -328,7 +328,7 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
   }
 
   return rows.map((cells) => {
-    const kind = /issue/i.test(at(cells, 'kind')?.text ?? '') ? 'issue' : 'risk'
+    const kind = kindOf(at(cells, 'kind')?.text ?? '')
     const impactCell = at(cells, 'impact')
     let impact: Impact = 'medium'
     if (impactCell?.num !== undefined) {
@@ -350,6 +350,15 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
       ...closedFields(cells),
     }
   })
+}
+
+/** A RAID type from a Type cell: `Assumption`, `D`, `Issue`… Anything else is a risk. */
+function kindOf(text: string): RiskKind {
+  const t = text.trim().toLowerCase()
+  if (/assum/.test(t) || t === 'a') return 'assumption'
+  if (/decision|decided/.test(t) || t === 'd') return 'decision'
+  if (/issue/.test(t) || t === 'i') return 'issue'
+  return 'risk'
 }
 
 /** A project name from a file name: `Website-relaunch-plan-2026-10-01.xlsx` → `Website relaunch`. */

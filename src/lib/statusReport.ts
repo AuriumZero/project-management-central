@@ -300,10 +300,15 @@ export function statusReport(project: Project, opts: ReportOptions): string {
 
   if (opts.risks) {
     const score = (r: Project['risks'][number]) => ({ low: 1, medium: 2, high: 3 })[r.impact] * r.likelihood
-    section('Risks and issues', project.risks.filter((r) => !r.closed).sort((a, b) => score(b) - score(a)).map((r) => {
-      const what = r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`
-      return `${r.name.trim() || 'Untitled'} (${what}, ${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
-    }), 'None logged.')
+    const open = project.risks.filter((r) => !r.closed)
+    const line = (r: Project['risks'][number], what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
+    section('Risks and issues', open.filter((r) => r.kind === 'risk' || r.kind === 'issue').sort((a, b) => score(b) - score(a)).map((r) =>
+      line(r, r.kind === 'issue' ? 'Issue, ' : `Risk, ${r.likelihood}% likely, `)), 'None logged.')
+    // Assumptions and decisions get their own sections, only when there are some.
+    const assumptions = open.filter((r) => r.kind === 'assumption').sort((a, b) => score(b) - score(a))
+    if (assumptions.length) section('Assumptions', assumptions.map((r) => line(r, `${r.likelihood}% chance it proves wrong, `)))
+    const decisions = open.filter((r) => r.kind === 'decision')
+    if (decisions.length) section('Decisions', decisions.map((r) => line(r, '')))
   }
 
   return lines.join('\n')

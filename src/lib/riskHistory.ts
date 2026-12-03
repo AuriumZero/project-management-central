@@ -1,5 +1,27 @@
 import { IMPACTS, RISK_KINDS } from './types'
-import type { ISODate, Risk, RiskChange } from './types'
+import type { ISODate, Risk, RiskChange, RiskKind } from './types'
+
+/** `Risk`, `Assumption`, `Issue` or `Decision`. */
+export const kindLabel = (kind: RiskKind) => RISK_KINDS.find(([k]) => k === kind)?.[1] ?? 'Risk'
+
+/** Decisions record a choice, so they have no likelihood. */
+export const usesLikelihood = (kind: RiskKind) => kind !== 'decision'
+
+/** Position in RAID order: risk, assumption, issue, decision. */
+export const kindRank = (kind: RiskKind) => Math.max(0, RISK_KINDS.findIndex(([k]) => k === kind))
+
+/**
+ * Each entry's ID: its type's letter and its place among entries of that type
+ * in the log, e.g. R1, R2, A1, I1, D1.
+ */
+export function raidIds(risks: Risk[]): Map<string, string> {
+  const counts = new Map<RiskKind, number>()
+  return new Map(risks.map((r) => {
+    const n = (counts.get(r.kind) ?? 0) + 1
+    counts.set(r.kind, n)
+    return [r.id, `${kindLabel(r.kind)[0]}${n}`]
+  }))
+}
 
 // A risk's history: what changed and when. Pure, so the reducer can keep it
 // and tests can check it.
@@ -9,9 +31,9 @@ const TRACKED: readonly Tracked[] = ['name', 'kind', 'impact', 'likelihood']
 
 const shown: Record<Tracked, (r: Risk) => string> = {
   name: (r) => r.name,
-  kind: (r) => RISK_KINDS.find(([k]) => k === r.kind)?.[1] ?? r.kind,
+  kind: (r) => kindLabel(r.kind),
   impact: (r) => ({ low: 'Low', medium: 'Medium', high: 'High' })[r.impact] ?? IMPACTS[1][1],
-  likelihood: (r) => `${r.likelihood}%`,
+  likelihood: (r) => (usesLikelihood(r.kind) ? `${r.likelihood}%` : '—'),
 }
 
 /**
@@ -69,29 +91,37 @@ export function describeChange(c: RiskChange): string {
   return `${LABEL[c.field]}: ${c.from} → ${c.to}`
 }
 
-export type RiskOrder = 'own' | 'triage' | 'exposure'
+export type RiskOrder = 'own' | 'triage' | 'impact' | 'exposure'
 
 export const RISK_ORDERS: ReadonlyArray<readonly [RiskOrder, string]> = [
   ['own', 'Your order'],
-  ['triage', 'Type, impact, likelihood'],
+  ['triage', 'Type, then impact'],
+  ['impact', 'Impact, then type'],
   ['exposure', 'Impact × likelihood'],
 ]
 
 const IMPACT_RANK = { low: 1, medium: 2, high: 3 } as const
 
+/** Impact × likelihood. Decisions have no likelihood, so they score lowest. */
+export const exposure = (r: Risk) => (usesLikelihood(r.kind) ? IMPACT_RANK[r.impact] * r.likelihood : -1)
+
 /**
- * `triage`: issues before risks (they are already happening), then high impact
- * first, then most likely first. `exposure`: impact × likelihood, highest first.
+ * `triage`: RAID order (risks, assumptions, issues, decisions), then high
+ * impact first, then most likely first. `impact`: high impact first, then RAID
+ * order, then most likely. `exposure`: impact × likelihood, highest first.
  * Ties keep your own order.
  */
 export function orderRisks(risks: Risk[], order: RiskOrder): Risk[] {
   if (order === 'own') return risks
   const at = new Map(risks.map((r, i) => [r.id, i]))
+  const byKind = (a: Risk, b: Risk) => kindRank(a.kind) - kindRank(b.kind)
+  const byImpact = (a: Risk, b: Risk) => IMPACT_RANK[b.impact] - IMPACT_RANK[a.impact]
+  const byLikely = (a: Risk, b: Risk) => (usesLikelihood(b.kind) ? b.likelihood : -1) - (usesLikelihood(a.kind) ? a.likelihood : -1)
   const cmp = order === 'triage'
-    ? (a: Risk, b: Risk) => (a.kind === b.kind ? 0 : a.kind === 'issue' ? -1 : 1)
-      || IMPACT_RANK[b.impact] - IMPACT_RANK[a.impact]
-      || b.likelihood - a.likelihood
-    : (a: Risk, b: Risk) => IMPACT_RANK[b.impact] * b.likelihood - IMPACT_RANK[a.impact] * a.likelihood
+    ? (a: Risk, b: Risk) => byKind(a, b) || byImpact(a, b) || byLikely(a, b)
+    : order === 'impact'
+      ? (a: Risk, b: Risk) => byImpact(a, b) || byKind(a, b) || byLikely(a, b)
+      : (a: Risk, b: Risk) => exposure(b) - exposure(a)
   return [...risks].sort((a, b) => cmp(a, b) || at.get(a.id)! - at.get(b.id)!)
 }
 

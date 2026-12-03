@@ -10,9 +10,9 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
     group: 'Anywhere',
     items: [
       ['?', 'Show this list'],
-      ['1–5', 'Go to a tab: Dashboard, Plan & Gantt, Tickets, Risks & issues, Stakeholders'],
+      ['1–5', 'Go to a tab: Dashboard, Plan & Gantt, Tickets, RAID log, Stakeholders'],
       ['[ / ]', 'Previous or next project'],
-      ['N', 'Add a task, ticket, risk or stakeholder on the tab you are on'],
+      ['N', 'Add a task, ticket, RAID item or stakeholder on the tab you are on'],
       ['R', 'Write a status report'],
       ['D', 'Switch between light and dark'],
       [`${MOD}+Z`, 'Undo'],

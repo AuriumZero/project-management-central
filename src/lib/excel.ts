@@ -3,6 +3,7 @@ import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
 import { WORK_STATUS_NAME, workStatus } from './workStatus'
 import { ENGAGEMENT, engagement } from './stakeholders'
+import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
 import type { Project } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
@@ -204,19 +205,20 @@ function daysInMonth(day: number): number {
 
 function risksSheet(project: Project): Sheet {
   const impact = { low: 'impactLow', medium: 'impactMedium', high: 'impactHigh' } as const
+  const ids = raidIds(project.risks)
   return {
-    name: 'Risks & issues',
+    name: 'RAID log',
     cols: [6, 40, 10, 10, 12, 70, 10, 13, 40],
     freeze: { rows: 1, cols: 0 },
     autoFilter: `A1:I${project.risks.length + 1}`,
     rows: [
-      ['ID', 'Risk or issue', 'Type', 'Impact', 'Likelihood', 'Notes', 'Status', 'Closed', 'Resolution'].map((h, i) => cell(h, (i >= 2 && i <= 4) || i === 6 || i === 7 ? 'headCenter' : 'head')),
-      ...project.risks.map((r, i) => [
-        cell(`R${i + 1}`, 'riskNum'),
+      ['ID', 'Item', 'Type', 'Impact', 'Likelihood', 'Notes', 'Status', 'Closed', 'Resolution'].map((h, i) => cell(h, (i >= 2 && i <= 4) || i === 6 || i === 7 ? 'headCenter' : 'head')),
+      ...project.risks.map((r) => [
+        cell(ids.get(r.id)!, 'riskNum'),
         cell(r.name, 'riskText'),
-        cell(r.kind === 'issue' ? 'Issue' : 'Risk', 'riskNum'),
+        cell(kindLabel(r.kind), 'riskNum'),
         cell(IMPACTS.find(([v]) => v === r.impact)?.[1] ?? r.impact, impact[r.impact]),
-        cell(r.likelihood / 100, 'riskPct'),
+        usesLikelihood(r.kind) ? cell(r.likelihood / 100, 'riskPct') : cell('', 'riskNum'),
         cell(r.notes, 'riskText'),
         cell(r.closed ? 'Closed' : 'Open', 'riskNum'),
         r.closed ? cell(excelDate(toDay(r.closed)), 'riskDate') : cell('', 'riskNum'),
@@ -293,7 +295,7 @@ function stakeholdersSheet(project: Project): Sheet {
   }
 }
 
-/** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the risk log and the tickets. */
+/** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the RAID log and the tickets. */
 export function planWorkbook(project: Project, todayDay = today()): Uint8Array {
   return buildXlsx({
     sheets: [

@@ -97,8 +97,8 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
           <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
             <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
           </label>
-          <label className="report-check" title={project.risks.length ? 'Every risk and issue in the log' : 'The risk log is empty'}>
-            <input type="checkbox" checked={risks && project.risks.length > 0} disabled={!project.risks.length} onChange={(e) => setRisks(e.target.checked)} /> Risks and issues
+          <label className="report-check" title={project.risks.length ? 'Open risks and issues, plus any open assumptions and decisions, from the RAID log' : 'The RAID log is empty'}>
+            <input type="checkbox" checked={risks && project.risks.length > 0} disabled={!project.risks.length} onChange={(e) => setRisks(e.target.checked)} /> RAID log
           </label>
         </fieldset>
         <Field label="Summary (optional): highlights, decisions or asks" full>

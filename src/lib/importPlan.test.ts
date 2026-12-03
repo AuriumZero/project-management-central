@@ -16,7 +16,7 @@ describe('importing from Excel', () => {
     const result = readPlan(sheets, project.workWeek, todayDay)
 
     expect(result.taskSheet).toBe('Tasks')
-    expect(result.riskSheet).toBe('Risks & issues')
+    expect(result.riskSheet).toBe('RAID log')
     expect(result.project).toEqual({ name: project.name, description: project.description })
     expect(result.warnings).toEqual([])
 
@@ -49,7 +49,7 @@ describe('importing from Excel', () => {
     const project = seedState(todayDay).projects[0]
     project.risks[1] = { ...project.risks[1], closed: '2026-09-28', resolution: 'Redirects tested' }
     const back = readPlan(await readWorkbook(planWorkbook(project, todayDay)), project.workWeek, todayDay)
-    expect(back.risks.map((r) => [r.closed, r.resolution])).toEqual([[undefined, undefined], ['2026-09-28', 'Redirects tested'], [undefined, undefined]])
+    expect(back.risks.map((r) => [r.closed, r.resolution])).toEqual([[undefined, undefined], ['2026-09-28', 'Redirects tested'], [undefined, undefined], [undefined, undefined], [undefined, undefined]])
   })
 
   it('reads a Microsoft Project style sheet from a compressed workbook', async () => {
@@ -123,6 +123,12 @@ describe('importing from Excel', () => {
       { name: 'Server down', kind: 'issue', impact: 'low', likelihood: 100, notes: 'Restarted' },
       { name: 'Budget cut', kind: 'risk', impact: 'medium', likelihood: 75, notes: '' },
     ])
+  })
+
+  it('reads all four RAID types', () => {
+    const csv = ['Item,Type,Impact', 'Vendor late,Risk,High', 'Budget holds,Assumption,Medium', 'Server down,I,Low', 'Use AWS,Decision,High', 'Hire,Something else,Low'].join('\n')
+    const { risks } = readPlan(readCsv(csv, 'raid'), 'weekdays', todayDay)
+    expect(risks.map((r) => r.kind)).toEqual(['risk', 'assumption', 'issue', 'decision', 'risk'])
   })
 
   it('reports predecessors it cannot read and keeps the task', () => {
