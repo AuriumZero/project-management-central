@@ -3,6 +3,7 @@ import { formatVariance } from '../lib/baseline'
 import { dashboard, relativeDays } from '../lib/dashboard'
 import { formatDay, toDay, today } from '../lib/dates'
 import { HEALTH_NAMES } from '../lib/statusReport'
+import { showRaidType } from './RiskLog'
 import type { Project, Task, Ticket, View } from '../lib/types'
 
 interface DashboardProps {
@@ -18,12 +19,15 @@ interface DashboardProps {
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const clip = (s: string) => (s.length > 70 ? `${s.slice(0, 68).trimEnd()}…` : s)
 const name = (t: { name: string }) => t.name.trim() || 'Untitled task'
 
 /** One screen that says how the project is doing and what needs attention. */
 export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdueTickets, asOf = today() }: DashboardProps) {
   const d = useMemo(() => dashboard(project, asOf), [project, asOf])
   const { health, tickets } = d
+  // Opens the RAID log showing only decisions.
+  const openDecisions = () => { showRaidType('decision'); onView('risks') }
   const openRisks = project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).length
   const year = new Date(asOf * 86_400_000).getUTCFullYear()
   const day = (n: number) => formatDay(n, new Date(n * 86_400_000).getUTCFullYear() === year
@@ -220,6 +224,33 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
           </ul>
         ) : (
           <p className="note">{project.risks.some((r) => r.kind === 'risk' || r.kind === 'issue') ? 'No open risks or issues.' : 'No risks or issues logged.'}</p>
+        )}
+      </section>
+
+      <section className="dash-card" aria-labelledby="dash-decisions">
+        <header>
+          <h2 id="dash-decisions">Decisions needed{d.decisionsOpen > 0 && <span className="n">{d.decisionsOpen}</span>}</h2>
+          <button className="btn ghost small" onClick={openDecisions}>Open decisions</button>
+        </header>
+        {d.decisions.length ? (
+          <>
+            <ul className="dash-list">
+              {d.decisions.map((r) => (
+                <li key={r.id}>
+                  <button className="dash-row" onClick={openDecisions}>
+                    <span className="what">
+                      <span className="nm">{r.name.trim() || 'Untitled'}</span>
+                      <small>{[r.logged && `Logged ${day(toDay(r.logged))}`, clip(r.notes.trim())].filter(Boolean).join(' · ') || 'Decision'}</small>
+                    </span>
+                    <span className={`pill ${r.impact === 'medium' ? 'medium' : r.impact === 'high' ? 'urgent' : 'low'}`}>{cap(r.impact)} impact</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {d.decisionsOpen > d.decisions.length && <p className="note">And {d.decisionsOpen - d.decisions.length} more in the RAID log.</p>}
+          </>
+        ) : (
+          <p className="note">No decisions waiting. Log one in the RAID log as a Decision, and close it with what was decided.</p>
         )}
       </section>
     </div>

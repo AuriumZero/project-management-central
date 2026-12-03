@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { currentScope, HEALTHS, reportScopes, statusReport } from '../lib/statusReport'
 import type { Health } from '../lib/statusReport'
-import type { Project } from '../lib/types'
+import { RISK_KINDS } from '../lib/types'
+import type { Project, RiskKind } from '../lib/types'
 import { Field, Modal } from './Modal'
+
+const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions needed' }
 
 const summaryKey = (projectId: string) => `pmc.report.summary.${projectId}`
 
@@ -38,7 +41,10 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const [health, setHealth] = useState<Health>('auto')
   const [summary, setSummary] = useState(() => loadSummary(project.id))
   const [tickets, setTickets] = useState(true)
-  const [risks, setRisks] = useState(true)
+  const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: true, issue: true, decision: true })
+  const openOf = (kind: RiskKind) => project.risks.filter((r) => r.kind === kind && !r.closed).length
+  // A type with nothing open is left out, and its box is greyed.
+  const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>
   const [people, setPeople] = useState(true)
   const hasPeople = (project.stakeholders?.length ?? 0) > 0
   const output = useRef<HTMLTextAreaElement>(null)
@@ -47,8 +53,9 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const scopeId = scopes.some((t) => t.id === scope) ? scope : ''
 
   const generated = useMemo(
-    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, risks: risks && project.risks.length > 0, stakeholders: people }),
-    [project, scopeId, asOfDay, health, summary, tickets, risks, people],
+    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, raid: raidShown, stakeholders: people }),
+    // raidShown follows from raid and the project.
+    [project, scopeId, asOfDay, health, summary, tickets, raid, people],
   )
   // The text can be touched up before copying; changing an option rebuilds it.
   const [text, setText] = useState(generated)
@@ -97,9 +104,17 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
           <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
             <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
           </label>
-          <label className="report-check" title={project.risks.length ? 'Open risks and issues, plus any open assumptions and decisions, from the RAID log' : 'The RAID log is empty'}>
-            <input type="checkbox" checked={risks && project.risks.length > 0} disabled={!project.risks.length} onChange={(e) => setRisks(e.target.checked)} /> RAID log
-          </label>
+        </fieldset>
+        <fieldset className="field">
+          <legend>From the RAID log</legend>
+          {RISK_KINDS.map(([kind]) => {
+            const n = openOf(kind)
+            return (
+              <label key={kind} className="report-check" title={n ? `Open ${PLURAL[kind].toLowerCase()} from the RAID log` : `No open ${PLURAL[kind].toLowerCase()} in the RAID log`}>
+                <input type="checkbox" checked={raidShown[kind]} disabled={!n} onChange={(e) => setRaid((r) => ({ ...r, [kind]: e.target.checked }))} /> {PLURAL[kind]}
+              </label>
+            )
+          })}
         </fieldset>
         <Field label="Summary (optional): highlights, decisions or asks" full>
           <textarea className="input" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="e.g. Design sign-off moved to next week while legal reviews the copy." />

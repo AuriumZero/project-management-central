@@ -1,6 +1,7 @@
 import { finishVariance } from './baseline'
 import { calendarOf } from './calendar'
 import { toDay } from './dates'
+import { orderRisks } from './riskHistory'
 import { scheduleHealth, statusOf } from './statusReport'
 import type { ScheduleHealth, TaskState } from './statusReport'
 import { STATUSES } from './types'
@@ -55,6 +56,10 @@ export interface Dashboard {
   tickets: TicketSummary
   /** The biggest risks and issues, by impact times likelihood. */
   risks: Risk[]
+  /** Open decisions in the RAID log, still to be made: high impact first, then in log order. */
+  decisions: Risk[]
+  /** How many open decisions there are in all. */
+  decisionsOpen: number
 }
 
 const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3 }
@@ -62,7 +67,7 @@ const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2,
 const IMPACT_WEIGHT = { low: 1, medium: 2, high: 3 } as const
 const riskScore = (r: Risk) => IMPACT_WEIGHT[r.impact] * r.likelihood
 
-export function dashboard(project: Project, asOf: number, limits = { milestones: 5, tickets: 6, risks: 3, lookahead: 14 }): Dashboard {
+export function dashboard(project: Project, asOf: number, limits = { milestones: 5, tickets: 6, risks: 3, decisions: 5, lookahead: 14 }): Dashboard {
   const cal = calendarOf(project)
   const byId = new Map(project.tasks.map((t) => [t.id, t]))
   const health = scheduleHealth(project, asOf)
@@ -102,6 +107,8 @@ export function dashboard(project: Project, asOf: number, limits = { milestones:
       || a.num - b.num)
     .slice(0, limits.tickets)
 
+  const openDecisions = project.risks.filter((r) => !r.closed && r.kind === 'decision')
+
   return {
     health,
     milestones,
@@ -110,6 +117,8 @@ export function dashboard(project: Project, asOf: number, limits = { milestones:
     overdue,
     dueSoon,
     risks: project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).sort((a, b) => riskScore(b) - riskScore(a)).slice(0, limits.risks),
+    decisions: orderRisks(openDecisions, 'impact').slice(0, limits.decisions),
+    decisionsOpen: openDecisions.length,
     tickets: {
       open: open.length,
       byStatus: STATUSES.filter(([s]) => s !== 'done').map(([status, label]) => ({ status, label, count: open.filter((k) => k.status === status).length })),

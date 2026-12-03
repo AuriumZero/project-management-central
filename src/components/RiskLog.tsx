@@ -63,6 +63,9 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* not critical */ }
 }
 
+/** Makes the RAID log open on one type, e.g. when the dashboard links to decisions. */
+export const showRaidType = (kind: RiskKind | 'all') => remember(TYPE_KEY, kind)
+
 const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 
 /** Rows in the chosen order; ties keep the order they were logged in. */
@@ -406,7 +409,7 @@ const RESOLUTION_HINT: Record<RiskKind, string> = {
   risk: 'Why it no longer applies, e.g. passed without happening, or mitigated',
   assumption: 'Whether it held, e.g. confirmed by the client, or proved wrong and what changed',
   issue: 'How it was resolved',
-  decision: 'Why it is closed, e.g. carried out, or replaced by a later decision',
+  decision: 'What was decided, and by whom',
 }
 
 function CloseRiskDialog({ risk, onCancel, onClose }: { risk: Risk; onCancel: () => void; onClose: (resolution: string) => void }) {

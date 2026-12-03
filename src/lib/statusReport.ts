@@ -4,8 +4,9 @@ import type { Calendar } from './calendar'
 import { projectWideTasks } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf } from './plan'
+import { orderRisks } from './riskHistory'
 import { STATUSES } from './types'
-import type { Baseline, Project, Task, Ticket } from './types'
+import type { Baseline, Project, Risk, RiskKind, Task, Ticket } from './types'
 
 // A plain-text status update for a whole project or one parent task, ready to
 // paste into an email or chat. Everything here is pure so it can be tested
@@ -34,7 +35,8 @@ export interface ReportOptions {
   /** How many days ahead "Coming up" looks. */
   lookahead?: number
   tickets?: boolean
-  risks?: boolean
+  /** Which RAID log types to list, each in its own section of open items. */
+  raid?: Partial<Record<RiskKind, boolean>>
   /** Who owns or is affected by the work in scope, from the stakeholder register. */
   stakeholders?: boolean
 }
@@ -298,17 +300,21 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     section('Stakeholders', items)
   }
 
-  if (opts.risks) {
-    const score = (r: Project['risks'][number]) => ({ low: 1, medium: 2, high: 3 })[r.impact] * r.likelihood
-    const open = project.risks.filter((r) => !r.closed)
-    const line = (r: Project['risks'][number], what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
-    section('Risks and issues', open.filter((r) => r.kind === 'risk' || r.kind === 'issue').sort((a, b) => score(b) - score(a)).map((r) =>
-      line(r, r.kind === 'issue' ? 'Issue, ' : `Risk, ${r.likelihood}% likely, `)), 'None logged.')
-    // Assumptions and decisions get their own sections, only when there are some.
-    const assumptions = open.filter((r) => r.kind === 'assumption').sort((a, b) => score(b) - score(a))
-    if (assumptions.length) section('Assumptions', assumptions.map((r) => line(r, `${r.likelihood}% chance it proves wrong, `)))
-    const decisions = open.filter((r) => r.kind === 'decision')
-    if (decisions.length) section('Decisions', decisions.map((r) => line(r, '')))
+  // The RAID log, one section per type that was asked for, open items only:
+  // risks and assumptions by impact × likelihood, issues and decisions by impact.
+  const raid = opts.raid ?? {}
+  const open = project.risks.filter((r) => !r.closed)
+  const line = (r: Risk, what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
+  const RAID_SECTIONS: [RiskKind, string, (r: Risk) => string][] = [
+    ['risk', 'Risks', (r) => `${r.likelihood}% likely, `],
+    ['assumption', 'Assumptions', (r) => `${r.likelihood}% chance it proves wrong, `],
+    ['issue', 'Issues', () => ''],
+    ['decision', 'Decisions needed', () => ''],
+  ]
+  for (const [kind, title, what] of RAID_SECTIONS) {
+    if (!raid[kind]) continue
+    const items = orderRisks(open.filter((r) => r.kind === kind), 'exposure')
+    section(title, (kind === 'issue' || kind === 'decision' ? orderRisks(items, 'impact') : items).map((r) => line(r, what(r))), 'None open.')
   }
 
   return lines.join('\n')
