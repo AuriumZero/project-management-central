@@ -113,6 +113,18 @@ describe('parseBackup', () => {
     expect(current.projects[0].tasks[1]).toMatchObject({ start: '2026-10-03' })
   })
 
+  it('loads risk and issue logs saved before the RAID log unchanged, and keeps all four types', () => {
+    const risks = [
+      { id: 'r', name: 'R', kind: 'risk', impact: 'high', likelihood: 30, notes: '', logged: '2026-12-01', history: [{ on: '2026-12-01', field: 'kind', from: 'Issue', to: 'Risk' }] },
+      { id: 'i', name: 'I', kind: 'issue', impact: 'low', likelihood: 100, notes: 'n', closed: '2026-12-02', resolution: 'Fixed' },
+      { id: 'a', name: 'A', kind: 'assumption', impact: 'medium', likelihood: 20, notes: '' },
+      { id: 'd', name: 'D', kind: 'decision', impact: 'medium', likelihood: 50, notes: '' },
+      { id: 'x', name: 'X', kind: 'nonsense', impact: 'medium', likelihood: 10, notes: '' },
+    ]
+    const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [], risks }] })) as AppState
+    expect(parsed.projects[0].risks).toEqual([...risks.slice(0, 4), { ...risks[4], kind: 'risk' }])
+  })
+
   it('repairs bad values instead of failing', () => {
     const parsed = parseBackup(JSON.stringify({
       current: 'missing',

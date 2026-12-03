@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } fro
 import type { ClipboardEvent, Dispatch, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, toDay, today } from '../lib/dates'
 import { parseClipboard, parsePercent } from '../lib/paste'
-import { describeChange, orderRisks, RISK_ORDERS } from '../lib/riskHistory'
+import { describeChange, kindLabel, kindRank, orderRisks, raidIds, RISK_ORDERS, usesLikelihood } from '../lib/riskHistory'
 import type { RiskOrder } from '../lib/riskHistory'
 import { makeId } from '../lib/storage'
 import { IMPACTS, RISK_KINDS } from '../lib/types'
@@ -12,7 +12,7 @@ import { clampColumn, ColumnResizer, fitColumn, useColumnWidths } from './Column
 import { Field, Modal } from './Modal'
 
 export interface RiskLogHandle {
-  /** Adds a row and puts the cursor in its name. */
+  /** Adds a row (of the type being shown, if one is) and puts the cursor in its name. */
   addRisk: () => void
 }
 
@@ -28,25 +28,30 @@ interface Sort { key: SortKey; dir: 1 | -1 }
 
 const COLUMNS: { key: SortKey; cls: string; label: string; title?: string }[] = [
   { key: 'num', cls: 'r-id', label: 'ID' },
-  { key: 'name', cls: 'r-name', label: 'Risk or issue' },
+  { key: 'name', cls: 'r-name', label: 'Item' },
   { key: 'kind', cls: 'r-kind', label: 'Type' },
   { key: 'impact', cls: 'r-impact', label: 'Impact' },
-  { key: 'likelihood', cls: 'r-likely', label: 'Likelihood', title: "How likely it is to happen. An issue already has, so it's 100%." },
+  { key: 'likelihood', cls: 'r-likely', label: 'Likelihood', title: "How likely a risk is to happen, or an assumption to prove wrong. An issue already has, so it's 100%. Decisions don't have one." },
   { key: 'notes', cls: 'r-notes', label: 'Notes' },
 ]
 /** Starting widths in pixels. Notes also takes up any spare room so the table fills its box. */
-const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 92, 'r-impact': 96, 'r-likely': 104, 'r-notes': 240, 'r-actions': 92 }
+const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 120, 'r-impact': 96, 'r-likely': 104, 'r-notes': 240, 'r-actions': 92 }
 const RESIZABLE = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
 const COLUMNS_KEY = 'pmc.ui.riskColumns'
 
 /** Columns a paste fills, left to right. */
 const PASTE_COLUMNS = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
 
-const newRisk = (): Risk => ({ id: makeId(), name: 'New risk', kind: 'risk', impact: 'medium', likelihood: 50, notes: '', logged: fromDay(today()) })
+const newRisk = (kind: RiskKind = 'risk'): Risk => ({
+  id: makeId(), name: `New ${kindLabel(kind).toLowerCase()}`, kind, impact: 'medium', likelihood: kind === 'issue' ? 100 : 50, notes: '', logged: fromDay(today()),
+})
 
 type Show = 'open' | 'closed' | 'all'
+type TypeFilter = 'all' | RiskKind
 const SHOW_KEY = 'pmc.ui.riskShow'
 const ORDER_KEY = 'pmc.ui.riskOrder'
+const TYPE_KEY = 'pmc.ui.riskType'
+const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions' }
 function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
     const v = localStorage.getItem(key)
@@ -66,13 +71,16 @@ export function sortRisks(risks: Risk[], sort: Sort | null): Risk[] {
   const rank: Record<SortKey, (r: Risk) => number | string> = {
     num: (r) => risks.indexOf(r),
     name: (r) => r.name.toLowerCase(),
-    kind: (r) => r.kind,
+    kind: (r) => kindRank(r.kind),
     impact: (r) => IMPACTS.findIndex(([i]) => i === r.impact),
     likelihood: (r) => r.likelihood,
     notes: (r) => r.notes.toLowerCase(),
   }
   const key = rank[sort.key]
+  // Decisions have no likelihood, so they go last whichever way it is sorted.
+  const blank = (r: Risk) => sort.key === 'likelihood' && !usesLikelihood(r.kind)
   return [...risks].sort((a, b) => {
+    if (blank(a) !== blank(b)) return blank(a) ? 1 : -1
     const x = key(a)
     const y = key(b)
     return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || risks.indexOf(a) - risks.indexOf(b)
@@ -86,7 +94,7 @@ function pastedValue(column: string, text: string): Partial<Omit<Risk, 'id'>> | 
   switch (column) {
     case 'r-name': return t ? { name: t } : null
     case 'r-kind': {
-      const kind = RISK_KINDS.find(([k, label]) => lower === k || lower === label.toLowerCase())?.[0]
+      const kind = RISK_KINDS.find(([k, label]) => lower === k || lower === label.toLowerCase() || lower === k[0])?.[0]
       return kind ? { kind } : null
     }
     case 'r-impact': {
@@ -111,18 +119,25 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const [order, setOrderState] = useState<RiskOrder>(() => remembered(ORDER_KEY, RISK_ORDERS.map(([o]) => o), 'own'))
   const setShow = (v: Show) => { setShowState(v); remember(SHOW_KEY, v) }
   const setOrder = (v: RiskOrder) => { setOrderState(v); setSort(null); remember(ORDER_KEY, v) }
+  const [typeFilter, setTypeState] = useState<TypeFilter>(() => remembered(TYPE_KEY, ['all', ...RISK_KINDS.map(([k]) => k)] as const, 'all'))
+  const setType = (v: TypeFilter) => { setTypeState(v); remember(TYPE_KEY, v) }
   const [closing, setClosing] = useState<Risk | null>(null)
   const [historyOf, setHistoryOf] = useState<string | null>(null)
-  const openCount = risks.filter((r) => !r.closed).length
-  const closedCount = risks.length - openCount
-  const shown = risks.filter((r) => (show === 'all' ? true : show === 'open' ? !r.closed : !!r.closed))
+  const ofType = typeFilter === 'all' ? risks : risks.filter((r) => r.kind === typeFilter)
+  const openCount = ofType.filter((r) => !r.closed).length
+  const closedCount = ofType.length - openCount
+  const byStatus = (r: Risk) => (show === 'all' ? true : show === 'open' ? !r.closed : !!r.closed)
+  const shown = ofType.filter(byStatus)
+  const typeCount = (k: RiskKind) => risks.filter((r) => r.kind === k && byStatus(r)).length
+  const adding = typeFilter === 'all' ? 'risk' : typeFilter
+  const what = typeFilter === 'all' ? 'items' : PLURAL[typeFilter].toLowerCase()
   const rows = sort ? sortRisks(shown, sort) : orderRisks(shown, order)
   // Rows move by drag or arrow keys only in your own order.
   const reordered = Boolean(sort) || order !== 'own'
-  const numById = new Map(risks.map((r, i) => [r.id, i + 1]))
+  const numById = raidIds(risks)
 
   const addRisk = () => {
-    const risk = newRisk()
+    const risk = newRisk(adding)
     dispatch({ type: 'addRisk', risk })
     if (show === 'closed') setShow('open')
     setFocusId(risk.id)
@@ -233,7 +248,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     grid.forEach((cells, i) => {
       let target = rows[start + i]?.id
       if (!target) {
-        const risk = newRisk()
+        const risk = newRisk(adding)
         actions.push({ type: 'addRisk', risk })
         target = risk.id
       }
@@ -287,9 +302,9 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   if (!risks.length) {
     return (
       <div className="blank">
-        <h2>No risks or issues logged</h2>
-        <p>Log anything that could hurt the plan, how bad it would be, and how likely it is. Mark something that has already happened as an issue. You can also paste rows copied from Excel.</p>
-        <button className="btn primary" onClick={addRisk}>Add the first risk</button>
+        <h2>Nothing in the RAID log yet</h2>
+        <p>Log the project's risks (what could go wrong), assumptions (what you're taking as true), issues (what has already gone wrong) and decisions (what was agreed), with how big the impact is. You can also paste rows copied from Excel.</p>
+        <button className="btn primary" onClick={addRisk}>Add the first {kindLabel(adding).toLowerCase()}</button>
       </div>
     )
   }
@@ -298,6 +313,12 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   return (
     <>
     <div className="risk-bar">
+      <div className="seg" role="group" aria-label="Type">
+        <button aria-pressed={typeFilter === 'all'} onClick={() => setType('all')}>All types</button>
+        {RISK_KINDS.map(([k]) => (
+          <button key={k} aria-pressed={typeFilter === k} onClick={() => setType(k)} data-kind={k}>{PLURAL[k]} <span className="seg-n">{typeCount(k)}</span></button>
+        ))}
+      </div>
       <div className="seg" role="group" aria-label="Show">
         <button aria-pressed={show === 'open'} onClick={() => setShow('open')}>Open {openCount}</button>
         <button aria-pressed={show === 'closed'} onClick={() => setShow('closed')}>Closed {closedCount}</button>
@@ -313,7 +334,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     </div>
     <div className="risks" ref={box}>
       {drag && <div className="drop-line" style={{ top: drag.y - 1, left: 0 }} aria-hidden="true" />}
-      <table className="risk-table" ref={table} style={{ width: tableWidth }} onKeyDown={onKeyDown} onPaste={onPaste} aria-label="Risks and issues">
+      <table className="risk-table" ref={table} style={{ width: tableWidth }} onKeyDown={onKeyDown} onPaste={onPaste} aria-label="RAID log">
         <colgroup>
           {Object.keys(DEFAULT_WIDTHS).map((cls) => <col key={cls} className={cls} style={{ width: widths[cls] }} />)}
         </colgroup>
@@ -349,13 +370,13 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
           ))}
           {rows.length === 0 && (
             <tr><td colSpan={7} className="risk-empty">
-              {show === 'open' ? `No open risks or issues. ${closedCount} closed.` : 'Nothing has been closed yet.'}
+              {show === 'open' ? `No open ${what}. ${closedCount} closed.` : show === 'closed' ? `No closed ${what}.` : `No ${what} logged.`}
             </td></tr>
           )}
         </tbody>
       </table>
       <div className="g-add">
-        <button className="btn ghost small" onClick={addRisk}>+ Add risk</button>
+        <button className="btn ghost small" onClick={addRisk}>+ Add {kindLabel(adding).toLowerCase()}</button>
       </div>
     </div>
     {closing && (
@@ -381,11 +402,18 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   )
 }
 
+const RESOLUTION_HINT: Record<RiskKind, string> = {
+  risk: 'Why it no longer applies, e.g. passed without happening, or mitigated',
+  assumption: 'Whether it held, e.g. confirmed by the client, or proved wrong and what changed',
+  issue: 'How it was resolved',
+  decision: 'Why it is closed, e.g. carried out, or replaced by a later decision',
+}
+
 function CloseRiskDialog({ risk, onCancel, onClose }: { risk: Risk; onCancel: () => void; onClose: (resolution: string) => void }) {
   const [resolution, setResolution] = useState('')
   return (
     <Modal
-      title={`Close ${risk.kind === 'issue' ? 'issue' : 'risk'}`}
+      title={`Close ${kindLabel(risk.kind).toLowerCase()}`}
       onClose={onCancel}
       onSubmit={() => onClose(resolution)}
       footer={<div className="r">
@@ -395,18 +423,18 @@ function CloseRiskDialog({ risk, onCancel, onClose }: { risk: Risk; onCancel: ()
     >
       <p><b>{risk.name || 'Untitled'}</b></p>
       <Field label="Resolution">
-        <textarea className="input" rows={3} value={resolution} placeholder={risk.kind === 'issue' ? 'How it was resolved' : 'Why it no longer applies, e.g. passed without happening, or mitigated'} onChange={(e) => setResolution(e.target.value)} />
+        <textarea className="input" rows={3} value={resolution} placeholder={RESOLUTION_HINT[risk.kind]} onChange={(e) => setResolution(e.target.value)} />
       </Field>
       <p className="note">It stays in the log with its history, under Closed, and can be reopened.</p>
     </Modal>
   )
 }
 
-function RiskHistoryDialog({ risk, num, onDone, onReopen }: { risk: Risk; num: number; onDone: () => void; onReopen: () => void }) {
+function RiskHistoryDialog({ risk, num, onDone, onReopen }: { risk: Risk; num: string; onDone: () => void; onReopen: () => void }) {
   const entries = [...(risk.history ?? [])].reverse()
   return (
     <Modal
-      title={`History of R${num}`}
+      title={`History of ${num}`}
       onClose={onDone}
       onSubmit={onDone}
       footer={<>
@@ -434,7 +462,7 @@ function RiskHistoryDialog({ risk, num, onDone, onReopen }: { risk: Risk; num: n
 
 interface RiskRowProps {
   risk: Risk
-  num: number
+  num: string
   dispatch: Dispatch<Action>
   toast: (message: string) => void
   sorted: boolean
@@ -444,6 +472,8 @@ interface RiskRowProps {
   onClose: () => void
   onHistory: () => void
 }
+
+const article = (kind: RiskKind) => (kind === 'risk' || kind === 'decision' ? 'A' : 'An')
 
 function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripKey, onClose, onHistory }: RiskRowProps) {
   const [armed, setArmed] = useState(false)
@@ -471,10 +501,10 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
           onKeyDown={onGripKey}
           aria-label={`Move ${risk.name || 'Untitled'}: drag, or press the up and down arrow keys`}
           title={sorted ? 'Sort by Your order to move rows' : 'Drag to move this row'}
-        >R{num}</button>
+        >{num}</button>
       </td>
       <td className="r-name">
-        <TextCell value={risk.name} label={`Risk ${num}`} onCommit={(v) => v.trim() ? update({ name: v.trim() }) : toast('A risk needs a name.')} />
+        <TextCell value={risk.name} label={`Item ${num}`} onCommit={(v) => v.trim() ? update({ name: v.trim() }) : toast(`${article(risk.kind)} ${kindLabel(risk.kind).toLowerCase()} needs a name.`)} />
         {risk.closed && <span className="closed-note">Closed {longDay(risk.closed)}{risk.resolution ? `: ${risk.resolution}` : ''}</span>}
       </td>
       <td className="r-kind">
@@ -500,10 +530,12 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
         </select>
       </td>
       <td className="r-likely">
-        <span className="pct">
-          <TextCell value={String(risk.likelihood)} label={`Likelihood of ${name}, in percent`} inputMode="numeric" className="mono" onCommit={commitLikelihood} />
-          <span aria-hidden="true">%</span>
-        </span>
+        {usesLikelihood(risk.kind) ? (
+          <span className="pct">
+            <TextCell value={String(risk.likelihood)} label={`Likelihood of ${name}, in percent`} inputMode="numeric" className="mono" onCommit={commitLikelihood} />
+            <span aria-hidden="true">%</span>
+          </span>
+        ) : <span className="na" title="Decisions don't have a likelihood">—</span>}
       </td>
       <td className="r-notes">
         <NotesCell value={risk.notes} label={`Notes for ${name}`} onCommit={(v) => update({ notes: v })} />

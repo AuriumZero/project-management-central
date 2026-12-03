@@ -306,6 +306,10 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .risk-table th[aria-sort=ascending], .risk-table th[aria-sort=descending] { color: var(--fg) }
 .sort-mark { font-size: 9px; min-width: 9px }
 .cell.kind[data-kind=issue] { color: var(--p-urgent) }
+.cell.kind[data-kind=assumption] { color: var(--p-medium) }
+.cell.kind[data-kind=decision] { color: var(--accent) }
+.risk-table .na { display: inline-block; width: 52px; padding: 4px 6px; text-align: right; color: var(--muted) }
+.seg .seg-n { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; margin-left: 2px }
 .risk-table .r-actions { text-align: right }
 .risk-table select.cell { padding: 4px 3px; font-weight: 600 }
 .risk-table select.cell:hover { border-color: var(--line) }

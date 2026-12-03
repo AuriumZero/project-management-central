@@ -13,12 +13,14 @@ describe('Excel export', () => {
   const gantt = files.get('xl/worksheets/sheet2.xml')!
 
   it('has a task sheet and a Gantt chart sheet', () => {
-    expect(files.get('xl/workbook.xml')).toMatch(/<sheet name="Tasks".*<sheet name="Gantt chart".*<sheet name="Risks &amp; issues"/)
+    expect(files.get('xl/workbook.xml')).toMatch(/<sheet name="Tasks".*<sheet name="Gantt chart".*<sheet name="RAID log"/)
   })
 
   it('logs every risk with its impact, likelihood and wrapped notes', () => {
     const risks = files.get('xl/worksheets/sheet3.xml')!
-    for (const r of project.risks) expect(risks).toContain(`<v>${r.likelihood / 100}</v>`)
+    for (const r of project.risks.filter((r) => r.kind !== 'decision')) expect(risks).toContain(`<v>${r.likelihood / 100}</v>`)
+    for (const kind of ['Risk', 'Assumption', 'Issue', 'Decision']) expect(risks).toContain(`>${kind}</t>`)
+    for (const id of ['R1', 'R2', 'I1', 'A1', 'D1']) expect(risks).toContain(`>${id}</t>`)
     expect(risks).toContain('>High</t>')
     expect(files.get('xl/styles.xml')).toContain('wrapText="1"')
   })

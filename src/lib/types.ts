@@ -76,16 +76,23 @@ export interface Ticket {
 }
 
 export type Impact = 'low' | 'medium' | 'high'
-/** A risk might happen; an issue already has. */
-export type RiskKind = 'risk' | 'issue'
+/**
+ * The four kinds of entry in the RAID log. A risk might happen; an issue
+ * already has; an assumption is taken as true for planning and might prove
+ * wrong; a decision records a choice that was made.
+ */
+export type RiskKind = 'risk' | 'assumption' | 'issue' | 'decision'
 
-/** An entry in the risk and issue log. */
+/** An entry in the RAID log (risks, assumptions, issues and decisions). Named Risk for older saves. */
 export interface Risk {
   id: string
   name: string
   kind: RiskKind
   impact: Impact
-  /** Chance it happens, 0 to 100. An issue that has already happened is 100. */
+  /**
+   * Chance it happens, 0 to 100. An issue that has already happened is 100. For
+   * an assumption, the chance it proves wrong. Decisions don't use it.
+   */
   likelihood: number
   notes: string
   /** The day it was logged, for entries made since the log kept history. */
@@ -197,8 +204,11 @@ export const IMPACTS: ReadonlyArray<readonly [Impact, string]> = [
   ['medium', 'Med'],
   ['high', 'High'],
 ]
+/** RAID order: the order the types are listed and sorted in. */
 export const RISK_KINDS: ReadonlyArray<readonly [RiskKind, string]> = [
   ['risk', 'Risk'],
+  ['assumption', 'Assumption'],
   ['issue', 'Issue'],
+  ['decision', 'Decision'],
 ]
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month']

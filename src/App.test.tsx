@@ -146,8 +146,8 @@ describe('App', () => {
 
   it('logs risks in their own tab, typed in like tasks', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('tab', { name: 'Risks & issues' }))
-    await user.click(screen.getByRole('button', { name: '+ Risk' }))
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
+    await user.click(screen.getByRole('button', { name: '+ Item' }))
     expect(screen.getByDisplayValue('New risk')).toHaveFocus()
     await user.keyboard('Venue cancels')
     await user.tab()
@@ -186,15 +186,17 @@ describe('App', () => {
 
   it('classifies, sorts and pastes risks', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('tab', { name: 'Risks & issues' }))
-    const names = () => screen.getAllByLabelText(/^Risk \d+$/).map((i) => (i as HTMLInputElement).value)
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
+    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)
     expect(screen.getByLabelText('Type of Front-end developer on leave for a week in October')).toHaveValue('issue')
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
-    expect(names()[0]).toBe('Old blog URLs break on launch')
+    expect(names()[0]).toBe('Product data from the old CMS exports cleanly')
+    expect(names().at(-1)).toBe('Launch on the new CMS rather than a staged migration')
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
     expect(names()[0]).toBe('Front-end developer on leave for a week in October')
+    expect(names().at(-1)).toBe('Launch on the new CMS rather than a staged migration')
     await user.click(screen.getByRole('button', { name: /^ID/ }))
-    await user.click(screen.getByRole('button', { name: '+ Risk' }))
+    await user.click(screen.getByRole('button', { name: '+ Item' }))
     await user.paste('Supplier goes bust\tRisk\tHigh\t10%\nPrinter broke\tIssue\tlow\t100%\tReplaced it')
     const risks = loadState()!.projects[0].risks
     expect(risks.slice(-2)).toMatchObject([
@@ -212,7 +214,7 @@ describe('App', () => {
     expect(design.map((t) => t.name)).toEqual(['Visual design', 'Wireframes', 'Design review'])
     expect(screen.getByRole('button', { name: /^Move Visual design:/ })).toHaveFocus()
 
-    await user.click(screen.getByRole('tab', { name: 'Risks & issues' }))
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
     screen.getByRole('button', { name: /^Move Old blog URLs/ }).focus()
     await user.keyboard('{ArrowDown}')
     expect(loadState()!.projects[0].risks.map((r) => r.name)[2]).toBe('Old blog URLs break on launch')
@@ -241,10 +243,36 @@ describe('App', () => {
     expect(screen.getByRole('separator', { name: 'Resize the Assignee column' })).toHaveAttribute('aria-valuenow', '160')
   })
 
+  it('filters the RAID log by type and adds items of the type shown', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
+    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)
+    const types = within(screen.getByRole('group', { name: 'Type' }))
+    expect(types.getByRole('button', { name: 'Risks 2' })).toBeInTheDocument()
+    expect(types.getByRole('button', { name: 'Assumptions 1' })).toBeInTheDocument()
+
+    await user.click(types.getByRole('button', { name: 'Decisions 1' }))
+    expect(names()).toEqual(['Launch on the new CMS rather than a staged migration'])
+    expect(screen.queryByLabelText(/^Likelihood of Launch/)).not.toBeInTheDocument()
+    expect(localStorage.getItem('pmc.ui.riskType')).toBe('decision')
+
+    await user.click(screen.getByRole('button', { name: '+ Item' }))
+    expect(screen.getByDisplayValue('New decision')).toHaveFocus()
+    expect(loadState()!.projects[0].risks.at(-1)).toMatchObject({ kind: 'decision', name: 'New decision' })
+    expect(screen.getByLabelText('Item D2')).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Type of New decision'), 'assumption')
+    expect(names()).toEqual(['Launch on the new CMS rather than a staged migration'])
+    await user.click(types.getByRole('button', { name: 'All types' }))
+    expect(names()).toHaveLength(6)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'impact')
+    expect(names().slice(0, 2)).toEqual(['Content owners are slow to sign off copy', 'Launch on the new CMS rather than a staged migration'])
+  })
+
   it('resizes risk register columns', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('tab', { name: 'Risks & issues' }))
-    const handle = screen.getByRole('separator', { name: 'Resize the Risk or issue column' })
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
+    const handle = screen.getByRole('separator', { name: 'Resize the Item column' })
     handle.focus()
     await user.keyboard('{ArrowRight}{ArrowRight}')
     expect(handle).toHaveAttribute('aria-valuenow', '392')
@@ -317,11 +345,14 @@ describe('App', () => {
 
   it('closes out a risk, keeping it and its history, and sorts by type, impact and likelihood', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('tab', { name: /Risks/ }))
-    const names = () => screen.getAllByLabelText(/^Risk \d+$/).map((el) => (el as HTMLInputElement).value)
+    await user.click(screen.getByRole('tab', { name: 'RAID log' }))
+    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((el) => (el as HTMLInputElement).value)
     await user.selectOptions(screen.getByLabelText('Impact of Old blog URLs break on launch'), 'high')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'triage')
-    expect(names()).toEqual(['Front-end developer on leave for a week in October', 'Content owners are slow to sign off copy', 'Old blog URLs break on launch'])
+    expect(names()).toEqual([
+      'Content owners are slow to sign off copy', 'Old blog URLs break on launch', 'Product data from the old CMS exports cleanly',
+      'Front-end developer on leave for a week in October', 'Launch on the new CMS rather than a staged migration',
+    ])
 
     await user.click(screen.getByRole('button', { name: 'Close Old blog URLs break on launch' }))
     const dialog = screen.getByRole('dialog', { name: 'Close risk' })
@@ -635,7 +666,7 @@ describe('App', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Import from Excel' })
     await user.click(within(dialog).getByRole('radio', { name: /The end of/ }))
     await user.click(within(dialog).getByRole('button', { name: 'Import' }))
-    expect(screen.getByRole('tab', { name: 'Risks & issues' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'RAID log' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByDisplayValue('Venue cancels')).toBeInTheDocument()
   })
 
@@ -669,7 +700,7 @@ describe('Status report', () => {
     await user.selectOptions(within(dialog).getByLabelText('Report on'), 'Whole project')
     expect(text.value).toMatch(/^Website relaunch \(example\)\n/)
     expect(text.value).toContain('RISKS AND ISSUES')
-    await user.click(within(dialog).getByLabelText('Risks and issues'))
+    await user.click(within(dialog).getByLabelText('RAID log'))
     expect(text.value).not.toContain('RISKS AND ISSUES')
 
     await user.click(within(dialog).getByRole('button', { name: 'Copy report' }))

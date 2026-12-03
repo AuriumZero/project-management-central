@@ -240,7 +240,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   }
 
   const importButton = (
-    <button className="btn" onClick={() => importInput.current?.click()} title="Add tasks, risks and tickets from an .xlsx or .csv file, to a new project or this one">Import from Excel</button>
+    <button className="btn" onClick={() => importInput.current?.click()} title="Add tasks, RAID log items and tickets from an .xlsx or .csv file, to a new project or this one">Import from Excel</button>
   )
 
   const dialogProps = { dispatch, onClose: closeDialog, toast }
@@ -319,7 +319,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 <button role="tab" aria-selected={project.view === 'dashboard'} onClick={() => dispatch({ type: 'setView', view: 'dashboard' })}>Dashboard</button>
                 <button role="tab" aria-selected={project.view === 'gantt'} onClick={() => dispatch({ type: 'setView', view: 'gantt' })}>Plan &amp; Gantt</button>
                 <button role="tab" aria-selected={project.view === 'board'} onClick={() => dispatch({ type: 'setView', view: 'board' })}>Tickets</button>
-                <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>Risks &amp; issues</button>
+                <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>RAID log</button>
                 <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
               </div>
               <div className="tools">
@@ -334,7 +334,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length && !project.stakeholders?.length} title="Download the plan, Gantt chart, risk log and stakeholder register as an Excel file">Export to Excel</button>
+                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length && !project.stakeholders?.length} title="Download the plan, Gantt chart, RAID log and stakeholder register as an Excel file">Export to Excel</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
                   </>
                 ) : project.view === 'risks' ? (
@@ -343,8 +343,8 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length} title="Download the plan, Gantt chart and risk log as an Excel file">Export to Excel</button>
-                    <button className="btn primary" onClick={() => risks.current?.addRisk()}>+ Risk</button>
+                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length} title="Download the plan, Gantt chart and RAID log as an Excel file">Export to Excel</button>
+                    <button className="btn primary" onClick={() => risks.current?.addRisk()} title="Add a risk, or an item of the type you're showing">+ Item</button>
                   </>
                 ) : (
                   <>
@@ -397,7 +397,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                       {details ? 'Hide columns' : 'Show columns'}
                     </button>
                     <button className="btn" onClick={() => gantt.current?.scrollToToday()}>Today</button>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length} title="Download the plan, Gantt chart and risk log as an Excel file">Export to Excel</button>
+                    <button className="btn" onClick={() => void exportExcel()} disabled={!project.tasks.length && !project.risks.length} title="Download the plan, Gantt chart and RAID log as an Excel file">Export to Excel</button>
                     <button className="btn primary" onClick={() => gantt.current?.addTask()}>+ Task</button>
                   </>
                 )}

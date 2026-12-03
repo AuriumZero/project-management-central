@@ -24,7 +24,7 @@ const name = (t: { name: string }) => t.name.trim() || 'Untitled task'
 export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdueTickets, asOf = today() }: DashboardProps) {
   const d = useMemo(() => dashboard(project, asOf), [project, asOf])
   const { health, tickets } = d
-  const openRisks = project.risks.filter((r) => !r.closed).length
+  const openRisks = project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).length
   const year = new Date(asOf * 86_400_000).getUTCFullYear()
   const day = (n: number) => formatDay(n, new Date(n * 86_400_000).getUTCFullYear() === year
     ? { month: 'short', day: 'numeric' }
@@ -219,7 +219,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
             ))}
           </ul>
         ) : (
-          <p className="note">{project.risks.length ? 'No open risks or issues.' : 'No risks or issues logged.'}</p>
+          <p className="note">{project.risks.some((r) => r.kind === 'risk' || r.kind === 'issue') ? 'No open risks or issues.' : 'No risks or issues logged.'}</p>
         )}
       </section>
     </div>

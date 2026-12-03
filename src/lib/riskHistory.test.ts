@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeRisk, describeChange, editRisk, orderRisks, reopenRisk } from './riskHistory'
+import { closeRisk, describeChange, editRisk, orderRisks, raidIds, reopenRisk } from './riskHistory'
 import type { Risk } from './types'
 
 const risk = (id: string, extra: Partial<Risk> = {}): Risk =>
@@ -43,14 +43,31 @@ describe('orderRisks', () => {
     risk('b', { impact: 'high', likelihood: 30 }),
     risk('c', { kind: 'issue', impact: 'low', likelihood: 100 }),
     risk('d', { impact: 'high', likelihood: 60 }),
+    risk('e', { kind: 'decision', impact: 'high', likelihood: 50 }),
+    risk('f', { kind: 'assumption', impact: 'low', likelihood: 20 }),
   ]
-  it('sorts by type, then impact, then likelihood', () => {
-    expect(orderRisks(log, 'triage').map((r) => r.id)).toEqual(['c', 'd', 'b', 'a'])
+  it('sorts by type in RAID order, then impact, then likelihood', () => {
+    expect(orderRisks(log, 'triage').map((r) => r.id)).toEqual(['d', 'b', 'a', 'f', 'c', 'e'])
   })
-  it('sorts by impact × likelihood', () => {
-    expect(orderRisks(log, 'exposure').map((r) => r.id)).toEqual(['a', 'd', 'c', 'b'])
+  it('sorts by impact, then type', () => {
+    expect(orderRisks(log, 'impact').map((r) => r.id)).toEqual(['d', 'b', 'e', 'a', 'f', 'c'])
+  })
+  it('sorts by impact × likelihood, with decisions last', () => {
+    expect(orderRisks(log, 'exposure').map((r) => r.id)).toEqual(['a', 'd', 'c', 'b', 'f', 'e'])
   })
   it('keeps your own order otherwise', () => {
     expect(orderRisks(log, 'own')).toBe(log)
+  })
+})
+
+describe('raidIds', () => {
+  it('numbers each type separately, with its letter', () => {
+    const log = [risk('a'), risk('b', { kind: 'issue' }), risk('c'), risk('d', { kind: 'assumption' }), risk('e', { kind: 'decision' }), risk('f', { kind: 'issue' })]
+    expect([...raidIds(log).values()]).toEqual(['R1', 'I1', 'R2', 'A1', 'D1', 'I2'])
+  })
+
+  it('records a change of type by its name', () => {
+    const r = editRisk(risk('a'), { kind: 'assumption' }, '2026-12-03')
+    expect(r.history?.map(describeChange)).toEqual(['Type: Risk → Assumption'])
   })
 })
