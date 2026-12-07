@@ -57,6 +57,22 @@ export interface Task {
    * (see `workStatus`).
    */
   status?: 'not-started' | 'scheduled' | 'in-progress' | 'on-hold'
+  /**
+   * Milestones in other projects of the program that this task waits on. The
+   * task can't start until the day after each one (plus `lag` working days).
+   * On a parent task the link holds back every subtask.
+   */
+  waitsOn?: CrossLink[]
+}
+
+/** A link from a milestone in another project of the same program (finish to start). */
+export interface CrossLink {
+  /** Id of the other project. */
+  project: string
+  /** Id of the milestone (or task) in that project. */
+  task: string
+  /** Working days of lag (positive) or lead (negative), on the waiting task's calendar. */
+  lag: number
 }
 
 export interface Ticket {
@@ -179,10 +195,26 @@ export interface Project {
   stakeholders?: Stakeholder[]
 }
 
+export type ProgramView = 'dashboard' | 'timeline' | 'dependencies'
+
+/**
+ * The file as a whole is the program: every project in it belongs. The
+ * program view only appears once there are two or more projects.
+ */
+export interface Program {
+  /** Shown in the sidebar and on reports. `Program` when blank. */
+  name: string
+  /** Whether the program view is showing instead of a project. */
+  open?: boolean
+  view?: ProgramView
+}
+
 export interface AppState {
   v: 3
   current: string | undefined
   projects: Project[]
+  /** Absent until the program is named or opened. */
+  program?: Program
 }
 
 export const STATUSES: ReadonlyArray<readonly [Status, string]> = [

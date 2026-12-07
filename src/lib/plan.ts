@@ -180,9 +180,11 @@ export function requiredDelay(pred: Task, succ: Task, dep: Pick<Dependency, 'typ
  * plus its parent's (a link to a parent applies to every subtask). Null when
  * nothing links to it.
  */
-export function linkedStart(tasks: Task[], task: Task, week: Calendar = 'all'): number | null {
+export function linkedStart(tasks: Task[], task: Task, week: Calendar = 'all', outside?: ReadonlyMap<string, number>): number | null {
   const parent = task.parentId ? tasks.find((p) => p.id === task.parentId) : undefined
-  let best: number | null = null
+  // Earliest starts set by milestones in other projects, on the task or its parent.
+  const fromOutside = [outside?.get(task.id), parent ? outside?.get(parent.id) : undefined].filter((d): d is number => d !== undefined)
+  let best: number | null = fromOutside.length ? Math.max(...fromOutside) : null
   for (const dep of [...task.deps, ...(parent?.deps ?? [])]) {
     const pred = tasks.find((x) => x.id === dep.id)
     if (!pred) continue
@@ -194,25 +196,33 @@ export function linkedStart(tasks: Task[], task: Task, week: Calendar = 'all'): 
 
 const isLeaf = (tasks: Task[], id: string) => !tasks.some((t) => t.parentId === id)
 
+/** True when the task, or its parent, waits on a milestone in another project. */
+export function waitsOutside(tasks: Task[], task: Task): boolean {
+  if (task.waitsOn?.length) return true
+  const parent = task.parentId ? tasks.find((p) => p.id === task.parentId) : undefined
+  return !!parent?.waitsOn?.length
+}
+
 /**
  * Auto-schedules the plan the way Microsoft Project does by default: a task
  * with predecessors starts as soon as they allow, moving earlier or later as
  * they change. A start you set by hand on a linked task (`pin`) works as
  * "start no earlier than": the task can still be pushed later, but isn't
  * pulled earlier. Tasks with no links stay where you put them, and parents
- * are rolled up from their subtasks.
+ * are rolled up from their subtasks. `outside` gives earliest starts set by
+ * milestones in other projects (see `linkProgram`).
  */
-export function schedule(input: Task[], week: Calendar = 'all'): Task[] {
+export function schedule(input: Task[], week: Calendar = 'all', outside?: ReadonlyMap<string, number>): Task[] {
   let tasks = rollup(normalize(sanitize(input), week))
-  // A pin only means something on a linked task.
-  tasks = tasks.map((t) => (t.pin && linkedStart(tasks, t, week) === null ? withoutPin(t) : t))
+  // A pin only means something on a linked task (links to other projects count).
+  tasks = tasks.map((t) => (t.pin && linkedStart(tasks, t, week) === null && !waitsOutside(tasks, t) ? withoutPin(t) : t))
   const ids = tasks.filter((t) => isLeaf(tasks, t.id)).map((t) => t.id)
   const limit = tasks.length * 4 + 10
   for (let pass = 0; pass < limit; pass++) {
     let changed = false
     for (const id of ids) {
       const t = tasks.find((x) => x.id === id)!
-      const linked = linkedStart(tasks, t, week)
+      const linked = linkedStart(tasks, t, week, outside)
       if (linked === null) continue
       const placed = placeAt(t, Math.max(linked, t.pin ? toDay(t.pin) : linked), week)
       if (placed !== t) {

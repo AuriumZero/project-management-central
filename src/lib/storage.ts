@@ -5,7 +5,8 @@ import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
 import { cleanOther, keepLinks } from './stakeholders'
-import type { AppState, Baseline, Dependency, Project, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
 export const STORAGE_KEY = 'pmc.v1'
@@ -160,6 +161,7 @@ export function parseBackup(text: string): AppState | string {
         collapsed: Boolean(t.collapsed),
         notes: str(t.notes),
         ...(isValidDate(t.pin) ? { pin: t.pin } : {}),
+        ...waits(t.waitsOn),
       }))
     const taskIds = new Set(tasks.map((t) => t.id))
     const tickets: Ticket[] = (Array.isArray(p.tickets) ? p.tickets : []).filter(isObj).map((t, i) => ({
@@ -224,7 +226,24 @@ export function parseBackup(text: string): AppState | string {
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
-  return { v: 3, current, projects }
+  const program = isObj(data.program) ? {
+    name: str(data.program.name).trim(),
+    ...(data.program.open === true ? { open: true } : {}),
+    ...(PROGRAM_VIEWS.includes(data.program.view as ProgramView) ? { view: data.program.view as ProgramView } : {}),
+  } : undefined
+  // Files saved before programs had no links between projects; links that
+  // point at something missing, or would make a loop, are dropped.
+  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}) })
+}
+
+const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies']
+
+/** Links to milestones in other projects, left out when there are none. */
+function waits(value: unknown): Pick<Task, 'waitsOn'> {
+  const links: CrossLink[] = (Array.isArray(value) ? value : []).filter(isObj)
+    .filter((l) => typeof l.project === 'string' && typeof l.task === 'string')
+    .map((l) => ({ project: l.project as string, task: l.task as string, lag: Number.isFinite(Number(l.lag)) ? Math.round(Number(l.lag)) : 0 }))
+  return links.length ? { waitsOn: links } : {}
 }
 
 const RISK_FIELDS = ['name', 'kind', 'impact', 'likelihood', 'closed', 'reopened'] as const

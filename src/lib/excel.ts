@@ -5,7 +5,8 @@ import { WORK_STATUS_NAME, workStatus } from './workStatus'
 import { ENGAGEMENT, engagement } from './stakeholders'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
-import type { Project } from './types'
+import { feederOf } from './program'
+import type { AppState, Project, Task } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
 
@@ -103,17 +104,29 @@ function planRows(project: Project) {
   return list
 }
 
-function tasksSheet(project: Project): Sheet {
+/** `PLAT: API sign-off (+2d)` for each milestone in another project the task waits on. */
+function waitsText(task: Task | undefined, program: AppState | undefined): string {
+  if (!task?.waitsOn || !program) return ''
+  return task.waitsOn.flatMap((l) => {
+    const f = feederOf(program, l)
+    return f ? [`${f.project.key}: ${f.task.name.trim() || 'Untitled'}${l.lag ? ` (${l.lag > 0 ? '+' : ''}${l.lag}d)` : ''}`] : []
+  }).join('; ')
+}
+
+function tasksSheet(project: Project, program?: AppState): Sheet {
   const rows = planRows(project)
-  const head = ['ID', 'Task', 'Type', 'Start', 'Finish', 'Days', '% Complete', 'Status', 'Assignee', 'Predecessors', 'Successors', 'Notes']
+  // Only when the project waits on another one, so a lone project's export is unchanged.
+  const waits = program && project.tasks.some((t) => t.waitsOn?.length)
+  const ordered = [undefined, ...outline(project.tasks).map((r) => r.task)].slice(projectSummary(project.tasks) ? 0 : 1)
+  const head = ['ID', 'Task', 'Type', 'Start', 'Finish', 'Days', '% Complete', 'Status', 'Assignee', 'Predecessors', 'Successors', 'Notes', ...(waits ? ['Waits on (other projects)'] : [])]
   return {
     name: 'Tasks',
-    cols: [6, 40, 12, 14, 14, 7, 11, 13, 16, 16, 16, 40],
+    cols: [6, 40, 12, 14, 14, 7, 11, 13, 16, 16, 16, 40, ...(waits ? [36] : [])],
     freeze: { rows: 1, cols: 2 },
     autoFilter: `A1:${colName(head.length - 1)}${rows.length + 1}`,
     rows: [
       head.map((h, i) => cell(h, i === 0 || i === 5 || i === 6 ? 'headCenter' : 'head')),
-      ...rows.map((r) => [
+      ...rows.map((r, i) => [
         cell(r.num, styleFor(r.kind, 'num')),
         cell(r.name, r.kind === 'sub' ? 'sub' : r.kind),
         cell(r.type, styleFor(r.kind, 'text')),
@@ -126,6 +139,7 @@ function tasksSheet(project: Project): Sheet {
         cell(r.preds, styleFor(r.kind, 'text')),
         cell(r.succs, styleFor(r.kind, 'text')),
         cell(r.notes, styleFor(r.kind, 'text')),
+        ...(waits ? [cell(waitsText(ordered[i], program), styleFor(r.kind, 'text'))] : []),
       ]),
     ],
   }
@@ -296,10 +310,10 @@ function stakeholdersSheet(project: Project): Sheet {
 }
 
 /** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the RAID log and the tickets. */
-export function planWorkbook(project: Project, todayDay = today()): Uint8Array {
+export function planWorkbook(project: Project, todayDay = today(), program?: AppState): Uint8Array {
   return buildXlsx({
     sheets: [
-      tasksSheet(project), ganttSheet(project, todayDay),
+      tasksSheet(project, program), ganttSheet(project, todayDay),
       ...(project.risks.length ? [risksSheet(project)] : []),
       ...(project.tickets.length ? [ticketsSheet(project)] : []),
       ...(project.stakeholders?.length ? [stakeholdersSheet(project)] : []),
@@ -314,8 +328,8 @@ export function planFileName(project: Project, todayDay = today()): string {
 }
 
 /** Downloads the plan as an .xlsx file. */
-export function downloadPlan(project: Project): void {
-  const bytes = planWorkbook(project)
+export function downloadPlan(project: Project, program?: AppState): void {
+  const bytes = planWorkbook(project, today(), program)
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
   const a = Object.assign(document.createElement('a'), { href: url, download: planFileName(project) })
   document.body.append(a)

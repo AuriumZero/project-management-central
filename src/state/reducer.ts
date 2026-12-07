@@ -5,11 +5,15 @@ import { addWorkdays, calendarOf, snapWorkday } from '../lib/calendar'
 import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
 import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
+import { linkProgram } from '../lib/program'
 import { keepLinks } from '../lib/stakeholders'
-import type { AppState, Baseline, Dependency, Project, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import type { AppState, Baseline, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
+  /** Shows the program view (every project in the file) instead of one project. */
+  | { type: 'openProgram'; view?: ProgramView }
+  | { type: 'renameProgram'; name: string }
   | { type: 'setView'; view: View }
   | { type: 'setZoom'; zoom: Zoom }
   | { type: 'createProject'; project: Pick<Project, 'id' | 'name' | 'key' | 'description'> & Partial<Pick<Project, 'workWeek'>> }
@@ -138,6 +142,9 @@ const isParent = (tasks: Task[], id: string) => tasks.some((t) => t.parentId ===
 const sameLinks = (a: Dependency[], b: Dependency[]) =>
   a.length === b.length && a.every((d, i) => d.id === b[i].id && d.type === b[i].type && d.lag === b[i].lag)
 
+const sameWaits = (a: CrossLink[] = [], b: CrossLink[] = []) =>
+  a.length === b.length && a.every((l, i) => l.project === b[i].project && l.task === b[i].task && l.lag === b[i].lag)
+
 /**
  * A start set by hand becomes a "start no earlier than" date on the task, or
  * on each subtask when it's a parent. `schedule()` drops it on tasks with no links.
@@ -157,10 +164,35 @@ function swap(tasks: Task[], a: Task, b: Task): Task[] {
   return tasks.map((t) => (t === a ? b : t === b ? a : t))
 }
 
+/** Changes that can't move any dates, so the program needn't be re-scheduled. */
+const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse'])
+
+/**
+ * Applies one change, then re-schedules across projects: a task waiting on a
+ * milestone in another project moves when that milestone does.
+ */
 export function reducer(state: AppState, action: Action): AppState {
+  const next = apply(state, action)
+  return next === state || VIEW_ONLY.has(action.type) || action.type === 'batch' ? next : linkProgram(next)
+}
+
+function apply(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case 'selectProject':
-      return state.projects.some((p) => p.id === action.id) ? { ...state, current: action.id } : state
+    case 'selectProject': {
+      if (!state.projects.some((p) => p.id === action.id)) return state
+      const program = state.program?.open ? { ...state.program, open: false } : state.program
+      return state.current === action.id && program === state.program ? state : { ...state, current: action.id, ...(program ? { program } : {}) }
+    }
+
+    case 'openProgram': {
+      const program = { name: '', ...state.program, open: true, ...(action.view ? { view: action.view } : {}) }
+      return state.program?.open && (!action.view || action.view === state.program.view) ? state : { ...state, program }
+    }
+
+    case 'renameProgram': {
+      const name = action.name.trim()
+      return name === (state.program?.name ?? '') ? state : { ...state, program: { ...state.program, name } }
+    }
 
     case 'setView':
       return withCurrent(state, (p) => ({ ...p, view: action.view }))
@@ -171,6 +203,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'createProject':
       return {
         ...state,
+        ...(state.program?.open ? { program: { ...state.program, open: false } } : {}),
         current: action.project.id,
         projects: [...state.projects, { workWeek: 'weekdays', ...action.project, tasks: [], tickets: [], risks: [], seq: 0, view: 'gantt', zoom: 'day' }],
       }
@@ -201,7 +234,7 @@ export function reducer(state: AppState, action: Action): AppState {
         }
         // A start typed in wins over the links; new links without a new start put the task back on automatic.
         if (moved) return pinStarts(tasks, task.id)
-        return sameLinks(task.deps, old.deps) ? tasks : unpinLinked(tasks, task.id)
+        return sameLinks(task.deps, old.deps) && sameWaits(task.waitsOn, old.waitsOn) ? tasks : unpinLinked(tasks, task.id)
       })
 
     case 'updateTask':

@@ -11,10 +11,11 @@ import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { stakeholdersFor } from '../lib/stakeholders'
 import { makeId } from '../lib/storage'
+import { feederOf, programDropsLinks } from '../lib/program'
 import { statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
-import type { AppState, Baseline, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
+import type { AppState, Baseline, CrossLink, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
 import type { SheetData } from '../lib/xlsxRead'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
@@ -123,7 +124,72 @@ function LinkEditor({ label, links, options, numById, onChange }: LinkEditorProp
   )
 }
 
-export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }: DialogBase & { project: Project; task?: Task; parentId?: string }) {
+/**
+ * Milestones in other projects this task can't start before. Only milestones
+ * are offered; a link already pointing at a plain task stays listed.
+ */
+function WaitsOnEditor({ program, project, links, onChange }: { program: AppState; project: Project; links: CrossLink[]; onChange: (links: CrossLink[]) => void }) {
+  const others = program.projects.filter((p) => p.id !== project.id)
+  const value = (l: Pick<CrossLink, 'project' | 'task'>) => `${l.project}::${l.task}`
+  const options = others.flatMap((p) => p.tasks.filter((t) => t.milestone).map((t) => ({ p, t })))
+  const taken = new Set(links.map(value))
+  const unused = options.filter(({ p, t }) => !taken.has(value({ project: p.id, task: t.id })))
+  const update = (i: number, patch: Partial<CrossLink>) => onChange(links.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const label = (t: Task) => `${t.name.trim() || 'Untitled'} (${formatDay(toDay(t.end), { month: 'short', day: 'numeric' })})`
+  return (
+    <fieldset className="field full links waits">
+      <legend>Waits on another project</legend>
+      {links.map((link, i) => {
+        const found = feederOf(program, link)
+        return (
+          <div className="link-row" key={value(link)}>
+            <select
+              className="input"
+              aria-label="Milestone in another project"
+              value={value(link)}
+              onChange={(e) => {
+                const [projectId, taskId] = e.target.value.split('::')
+                update(i, { project: projectId, task: taskId })
+              }}
+            >
+              {found && !found.task.milestone && <option value={value(link)}>{found.project.key}: {label(found.task)}</option>}
+              {others.map((p) => {
+                const ms = p.tasks.filter((t) => t.milestone && (value({ project: p.id, task: t.id }) === value(link) || !taken.has(value({ project: p.id, task: t.id }))))
+                return ms.length ? (
+                  <optgroup key={p.id} label={`${p.key} · ${p.name}`}>
+                    {ms.map((t) => <option key={t.id} value={value({ project: p.id, task: t.id })}>{p.key}: {label(t)}</option>)}
+                  </optgroup>
+                ) : null
+              })}
+            </select>
+            <span className="link-fs" title="Finish to start: this task starts after the milestone">FS</span>
+            <label className="lag">
+              <span className="sr-only">Lag in days</span>
+              <input className="input mono" type="number" value={link.lag} onChange={(e) => update(i, { lag: Math.round(Number(e.target.value) || 0) })} />
+              <span aria-hidden="true">d</span>
+            </label>
+            <button type="button" className="btn ghost small" aria-label="Remove link to another project" onClick={() => onChange(links.filter((_, j) => j !== i))}>✕</button>
+          </div>
+        )
+      })}
+      {unused.length > 0 && (
+        <button type="button" className="btn ghost small add-link" onClick={() => onChange([...links, { project: unused[0].p.id, task: unused[0].t.id, lag: 0 }])}>
+          + Add milestone from another project
+        </button>
+      )}
+      {!links.length && !unused.length && <p className="note">The other projects have no milestones yet. Tick “Milestone” on a task there to link to it.</p>}
+    </fieldset>
+  )
+}
+
+/** Tasks in other projects waiting on `taskId`. */
+function waitingOn(program: AppState, project: Project, taskId: string): { p: Project; t: Task }[] {
+  return program.projects.flatMap((p) => p.tasks
+    .filter((t) => t.waitsOn?.some((l) => l.project === project.id && l.task === taskId))
+    .map((t) => ({ p, t })))
+}
+
+export function TaskDialog({ project, task, parentId, dispatch, onClose, toast, program }: DialogBase & { project: Project; task?: Task; parentId?: string; program?: AppState }) {
   const isNew = !task
   const [draft, setDraft] = useState<Task>(() => task ?? newTask(project, parentId))
   const [successors, setSuccessors] = useState<Dependency[]>(() =>
@@ -152,6 +218,11 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
       ...t, deps: [...t.deps.filter((d) => d.id !== next.id), ...successors.filter((s) => s.id === t.id).map((s) => ({ ...s, id: next.id }))],
     }))
     if (dropsLinks(proposed)) return setError("Those links would make a loop, or tie a task to its own parent. Remove one and try again.")
+    if (program && next.waitsOn?.length) {
+      const all = { ...program, projects: program.projects.map((p) => (p.id === project.id ? { ...p, tasks: proposed } : p)) }
+      if (programDropsLinks(all)) return setError('That milestone already waits, through other links, on this task. Linking them would make a loop between the projects.')
+    }
+    if (next.waitsOn && !next.waitsOn.length) delete next.waitsOn
     dispatch({ type: 'saveTask', task: next, successors })
     onClose()
   }
@@ -213,11 +284,17 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast }
         {hasKids && <p className="note full">Dates and progress roll up from this task's subtasks. Changing the start moves the whole group.</p>}
         <LinkEditor label="Predecessors" links={draft.deps} options={others} numById={numById} onChange={(deps) => set('deps', deps)} />
         <LinkEditor label="Successors" links={successors} options={others} numById={numById} onChange={setSuccessors} />
+        {program && program.projects.length > 1 && (
+          <WaitsOnEditor program={program} project={project} links={draft.waitsOn ?? []} onChange={(links) => set('waitsOn', links)} />
+        )}
         <Field label="Notes" full><textarea className="input" value={draft.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></Field>
       </div>
       <AssigneeList project={project} />
       {linked.length > 0 && (
         <p className="note">{linked.length} linked ticket{linked.length > 1 ? 's' : ''}: {linked.map((t) => `${project.key}-${t.num}`).join(', ')}</p>
+      )}
+      {program && waitingOn(program, project, draft.id).length > 0 && (
+        <p className="note">Other projects waiting on this: {waitingOn(program, project, draft.id).map(({ p, t }) => `${p.key}: ${t.name.trim() || 'Untitled'}`).join(', ')}</p>
       )}
       {stake.length > 0 && (
         <p className="note">Stakeholders: {stake.map((x) => `${x.stakeholder.name} (${x.role === 'owns' ? 'owner' : 'affected'})`).join(', ')}</p>

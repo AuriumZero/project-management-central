@@ -3,6 +3,7 @@ import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDial
 import { Dashboard } from './components/Dashboard'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
+import { ProgramDialog, ProgramReportDialog, ProgramView } from './components/ProgramView'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog } from './components/RiskLog'
 import { ShortcutsDialog } from './components/Shortcuts'
@@ -15,12 +16,13 @@ import type { DueFilter, TicketFilters } from './components/TicketBoard'
 import type { WorkWeek } from './lib/calendar'
 import { formatDay } from './lib/dates'
 import { projectStats } from './lib/schedule'
+import { hasProgram, programName, programOpen } from './lib/program'
 import { applyTheme, loadTheme, saveTheme, shownTheme, THEMES } from './lib/theme'
 import type { Theme } from './lib/theme'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
-import type { AppState, Project, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
+import type { AppState, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -34,12 +36,16 @@ type Dialog =
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'report' }
+  | { kind: 'program' }
+  | { kind: 'programReport' }
   | { kind: 'shortcuts' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
 /** Tab order, for the 1–5 shortcuts. */
 const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders']
+/** Program tab order, for 1–3 while the program shows. */
+const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies']
 
 /** Whether a key press belongs to a field or dialog rather than to the app. */
 const typingIn = (target: EventTarget | null) =>
@@ -114,6 +120,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   const importInput = useRef<HTMLInputElement>(null)
   const warnedStorage = useRef(false)
   const project = currentProject(state)
+  const showProgram = programOpen(state)
   const replaceAll = useCallback((data: AppState) => dispatch({ type: 'replaceAll', state: data }), [])
 
   const toast = useCallback((message: string, action?: ToastState['action']) => setToastMsg({ message, action }), [])
@@ -175,6 +182,16 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
     const act = (run: () => void) => { e.preventDefault(); run() }
     if (e.key === '?') return act(() => setDialog({ kind: 'shortcuts' }))
     if (key === 'd') return act(() => setTheme((t) => (shownTheme(t) === 'dark' ? 'light' : 'dark')))
+    if (key === 'p' && hasProgram(state)) {
+      return act(() => (showProgram && project ? selectProject(project.id) : dispatch({ type: 'openProgram' })))
+    }
+    if (showProgram) {
+      const tab = /^[1-3]$/.test(e.key) ? PROGRAM_TABS[Number(e.key) - 1] : undefined
+      if (tab) return act(() => dispatch({ type: 'openProgram', view: tab }))
+      if (key === 'r') return act(() => setDialog({ kind: 'programReport' }))
+      if (e.key === ']' && state.projects[0]) return act(() => selectProject(state.projects[0].id))
+      return
+    }
     if (e.key === '[' || e.key === ']') {
       const i = state.projects.findIndex((p) => p === project)
       const next = state.projects[i + (e.key === ']' ? 1 : -1)]
@@ -216,7 +233,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
     try {
       // Loaded on first use so the spreadsheet code isn't part of the first page load.
       const { downloadPlan } = await import('./lib/excel')
-      downloadPlan(project)
+      downloadPlan(project, state)
     } catch {
       toast("The Excel file couldn't be created. Try again.")
     }
@@ -252,8 +269,19 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
         <div>
           <div className="label" id="projects-label">Projects</div>
           <nav className="plist" aria-labelledby="projects-label">
+            {hasProgram(state) && (
+              <button
+                className="pitem program"
+                aria-current={showProgram}
+                onClick={() => dispatch({ type: 'openProgram' })}
+                title="Every project in this file together: status, timeline and the milestones they wait on from each other (P)"
+              >
+                <span className="key" aria-hidden="true">◇</span>
+                <span className="nm">{programName(state)}</span>
+              </button>
+            )}
             {state.projects.map((p) => (
-              <button key={p.id} className="pitem" aria-current={p === project} onClick={() => selectProject(p.id)}>
+              <button key={p.id} className={`pitem${hasProgram(state) ? ' in-program' : ''}`} aria-current={!showProgram && p === project} onClick={() => selectProject(p.id)}>
                 <span className="key">{p.key}</span>
                 <span className="nm">{p.name}</span>
               </button>
@@ -302,7 +330,16 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
 
       <main className="main">
         <ReminderBanner file={dataFile} />
-        {!project ? (
+        {showProgram ? (
+          <ProgramView
+            state={state}
+            dispatch={dispatch}
+            onOpenProject={(id, view) => { selectProject(id); if (view) dispatch({ type: 'setView', view }) }}
+            onOpenTask={(id, task) => { selectProject(id); setDialog({ kind: 'task', task }) }}
+            onRename={() => setDialog({ kind: 'program' })}
+            onReport={() => setDialog({ kind: 'programReport' })}
+          />
+        ) : !project ? (
           <div className="blank">
             <h2>Start your first project</h2>
             <p>A project holds a plan of dated tasks, shown as a Gantt chart, and a board of tickets.</p>
@@ -489,6 +526,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 critical={critical}
                 showBaseline={showBaseline}
                 flags={flags}
+                program={state}
               />
             )}
           </>
@@ -496,7 +534,9 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       </main>
 
       {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} />}
-      {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} />}
+      {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} program={state} />}
+      {dialog?.kind === 'program' && <ProgramDialog state={state} dispatch={dispatch} onClose={closeDialog} />}
+      {dialog?.kind === 'programReport' && <ProgramReportDialog state={state} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
