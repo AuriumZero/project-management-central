@@ -11,8 +11,8 @@ export interface History {
 export type HistoryAction = Action | { type: 'undo' } | { type: 'redo' }
 
 const LIMIT = 50
-/** Switching projects, tabs or zoom, or folding the outline, isn't worth an undo step. */
-const NOT_UNDOABLE = new Set<Action['type']>(['selectProject', 'setView', 'setZoom', 'toggleCollapse'])
+/** Switching projects (or to the program), tabs or zoom, or folding the outline, isn't worth an undo step. */
+const NOT_UNDOABLE = new Set<Action['type']>(['selectProject', 'openProgram', 'setView', 'setZoom', 'toggleCollapse'])
 
 export function initHistory(present: AppState): History {
   return { past: [], present, future: [] }

@@ -14,7 +14,8 @@ import type { OutlineRow } from '../lib/plan'
 import { parseClipboard, parseDateText, parsePercent } from '../lib/paste'
 import { dragOffsets, ganttLayout, ROW_HEIGHT } from '../lib/schedule'
 import type { ChartRow, DragMode } from '../lib/schedule'
-import type { Baseline, Project, Task } from '../lib/types'
+import type { AppState, Baseline, Project, Task } from '../lib/types'
+import { feederOf } from '../lib/program'
 import type { Action } from '../state/reducer'
 import { AssigneeList, newTask } from './Dialogs'
 import { clampColumn, ColumnResizer, fitColumn, MIN_COLUMN, useColumnWidths } from './ColumnResizer'
@@ -38,7 +39,19 @@ interface GanttChartProps {
   showBaseline?: boolean
   /** Mark overdue tasks and ones finishing later than the baseline. */
   flags?: boolean
+  /** The whole file, to show milestones in other projects that tasks wait on. */
+  program?: AppState
   ref?: Ref<GanttHandle>
+}
+
+/** A milestone in another project that a task waits on. */
+interface OutsideFeeder { key: string; name: string; day: number; lag: number }
+
+const short = (day: number) => formatDay(day, { month: 'short', day: 'numeric' })
+
+/** Tooltip for the "waits on" badge: one line per milestone. */
+function waitsText(feeders: OutsideFeeder[]): string {
+  return `Waits on another project:\n${feeders.map((f) => `${f.key}: ${f.name} (${short(f.day)}${f.lag ? `, ${f.lag > 0 ? '+' : ''}${f.lag}d lag` : ''})`).join('\n')}`
 }
 
 /** Where a dragged row would land, and the line drawn there (`y` from the top of the names pane). */
@@ -113,7 +126,7 @@ function savedGridWidth(): number | null {
   }
 }
 
-export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, flags = false, ref }: GanttChartProps) {
+export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, flags = false, program, ref }: GanttChartProps) {
   const { tasks, zoom } = project
   const todayDay = today()
   const narrow = useNarrow()
@@ -138,7 +151,31 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   ], [summary, visible])
   const cal = calendarOf(project)
   const base = showBaseline ? project.baseline : undefined
-  const baseDays = useMemo(() => (base ? Object.values(base.tasks).flatMap((d) => [toDay(d.start), toDay(d.end)]) : []), [base])
+  // Links with other projects: the milestones each task waits on, and who waits on each task.
+  const outside = useMemo(() => {
+    const feeders = new Map<string, OutsideFeeder[]>()
+    const waiting = new Map<string, string[]>()
+    if (!program || program.projects.length < 2) return { feeders, waiting }
+    for (const t of tasks) {
+      const list = (t.waitsOn ?? []).flatMap((l) => {
+        const f = feederOf(program, l)
+        return f ? [{ key: f.project.key, name: f.task.name.trim() || 'Untitled', day: toDay(f.task.end), lag: l.lag }] : []
+      })
+      if (list.length) feeders.set(t.id, list)
+    }
+    for (const p of program.projects) {
+      if (p.id === project.id) continue
+      for (const t of p.tasks) {
+        for (const l of t.waitsOn ?? []) {
+          if (l.project !== project.id) continue
+          waiting.set(l.task, [...(waiting.get(l.task) ?? []), `${p.key}: ${t.name.trim() || 'Untitled'} (starts ${short(toDay(t.start))})`])
+        }
+      }
+    }
+    return { feeders, waiting }
+  }, [program, project.id, tasks])
+  const outsideDays = useMemo(() => [...outside.feeders.values()].flat().map((f) => f.day), [outside])
+  const baseDays = useMemo(() => [...(base ? Object.values(base.tasks).flatMap((d) => [toDay(d.start), toDay(d.end)]) : []), ...outsideDays], [base, outsideDays])
   const layout = useMemo(() => ganttLayout(chartRows, zoom, todayDay, undefined, baseDays), [chartRows, zoom, todayDay, baseDays])
   const slackById = useMemo(
     () => (critical ? slack(tasks, cal, project.name) : null),
@@ -571,6 +608,8 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                 onGripKey={(e) => moveRow(e, row.task)}
                 flags={flagsById?.get(row.task.id)}
                 baseline={project.baseline}
+                feeders={outside.feeders.get(row.task.id)}
+                waiting={outside.waiting.get(row.task.id)}
               />
             ))}
             <div className="g-add">
@@ -603,6 +642,22 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
             {baseBars.map((b) => (
               <div key={`b${b.id}`} className={`g-base${b.milestone ? ' ms' : ''}`} data-testid={`base-${b.id}`} style={{ left: b.x, top: b.y, width: b.width }} />
             ))}
+            {chartRows.flatMap((r, i) => (outside.feeders.get(r.id) ?? []).map((f) => {
+              const x = (f.day - layout.min) * layout.dayWidth + layout.dayWidth / 2
+              const barX = layout.bars[i].x
+              const y = i * ROW_HEIGHT + ROW_HEIGHT / 2
+              return (
+                <div key={`x${r.id}-${f.key}-${f.day}-${f.name}`}>
+                  {barX > x + 6 && <div className="g-ext-line" style={{ left: x + 6, top: y, width: barX - x - 6 }} />}
+                  <div
+                    className="g-ext"
+                    data-testid={`ext-${r.id}`}
+                    style={{ left: x - 6, top: y - 6 }}
+                    title={`Waits on ${f.key}: ${f.name}, ${short(f.day)}${f.lag ? ` (${f.lag > 0 ? '+' : ''}${f.lag}d lag)` : ''}`}
+                  />
+                </div>
+              )
+            }))}
             {layout.bars.map((bar) => {
               if (bar.id === PROJECT_ROW) {
                 return (
@@ -724,9 +779,13 @@ interface TaskRowProps {
   onGripKey: (e: KeyboardEvent<HTMLButtonElement>) => void
   flags?: TaskFlags
   baseline?: Baseline
+  /** Milestones in other projects this task waits on. */
+  feeders?: OutsideFeeder[]
+  /** Tasks in other projects waiting on this one, as text. */
+  waiting?: string[]
 }
 
-function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey, flags, baseline }: TaskRowProps) {
+function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey, flags, baseline, feeders, waiting }: TaskRowProps) {
   const { task, depth, hasChildren, num } = row
   const [armed, setArmed] = useState(false)
   useEffect(() => {
@@ -805,6 +864,12 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
             {flags.overdue !== null && <span className="flag overdue">{flags.overdue}d over</span>}
             {flags.slip !== null && <span className="flag slip">+{flags.slip}d</span>}
           </span>
+        )}
+        {feeders && (
+          <span className="xlink in" role="img" aria-label={waitsText(feeders)} title={waitsText(feeders)}>⇠ {[...new Set(feeders.map((f) => f.key))].join(', ')}</span>
+        )}
+        {waiting && (
+          <span className="xlink out" role="img" aria-label={`Waited on by ${waiting.join(', ')}`} title={`Other projects waiting on this:\n${waiting.join('\n')}`}>⇢ {waiting.length}</span>
         )}
         {task.pin && (
           <button

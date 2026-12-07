@@ -10,7 +10,9 @@ import type { Task } from './types'
  * the links (the "backward pass" of the critical path method), on a plan that
  * `schedule()` has already placed. A parent gets its least slack subtask's.
  */
-export function slack(tasks: Task[], cal: Calendar, projectName = ''): Map<string, number> {
+export function slack(tasks: Task[], cal: Calendar | ((t: Task) => Calendar), projectName = ''): Map<string, number> {
+  // A program mixes projects on different calendars: each task counts days on its own.
+  const c = typeof cal === 'function' ? cal : () => cal
   const result = new Map<string, number>()
   if (!tasks.length) return result
   const byId = new Map(tasks.map((t) => [t.id, t]))
@@ -22,11 +24,11 @@ export function slack(tasks: Task[], cal: Calendar, projectName = ''): Map<strin
   const whole = projectWideTasks(tasks, projectName)
   const drivers = leaves.filter((t) => !whole.has(t.id))
   const finish = Math.max(...(drivers.length ? drivers : leaves).map((t) => toDay(t.end)))
-  const len = (t: Task) => Math.max(1, duration(t, cal))
+  const len = (t: Task) => Math.max(1, duration(t, c(t)))
 
   // Latest finish each lowest-level task can have without moving the project's finish.
   const lf = new Map(leaves.map((t) => [t.id, finish]))
-  const ls = (t: Task) => (t.milestone ? lf.get(t.id)! : addWorkdays(lf.get(t.id)!, -(len(t) - 1), cal))
+  const ls = (t: Task) => (t.milestone ? lf.get(t.id)! : addWorkdays(lf.get(t.id)!, -(len(t) - 1), c(t)))
 
   // Every link as lowest-level pairs. A link to a parent applies to each subtask.
   // A link from a parent's finish holds back every subtask (any of them can
@@ -48,14 +50,15 @@ export function slack(tasks: Task[], cal: Calendar, projectName = ''): Map<strin
   for (let pass = 0; pass < limit; pass++) {
     let changed = false
     for (const { pred, succ, type, lag } of pairs) {
+      const sc = c(succ)
       const sStart = ls(succ)
       const sFinish = lf.get(succ.id)!
-      const fromStart = (latestStart: number) => (pred.milestone ? latestStart : addWorkdays(latestStart, len(pred) - 1, cal))
+      const fromStart = (latestStart: number) => (pred.milestone ? latestStart : addWorkdays(latestStart, len(pred) - 1, c(pred)))
       const bound =
-        type === 'FS' ? addWorkdays(sStart, -(1 + lag), cal)
-        : type === 'SS' ? fromStart(addWorkdays(sStart, -lag, cal))
-        : type === 'FF' ? addWorkdays(sFinish, -lag, cal)
-        : fromStart(addWorkdays(sFinish, -(lag - 1), cal))
+        type === 'FS' ? addWorkdays(sStart, -(1 + lag), sc)
+        : type === 'SS' ? fromStart(addWorkdays(sStart, -lag, sc))
+        : type === 'FF' ? addWorkdays(sFinish, -lag, sc)
+        : fromStart(addWorkdays(sFinish, -(lag - 1), sc))
       if (bound < lf.get(pred.id)!) {
         lf.set(pred.id, bound)
         changed = true
@@ -64,7 +67,7 @@ export function slack(tasks: Task[], cal: Calendar, projectName = ''): Map<strin
     if (!changed) break
   }
 
-  for (const t of leaves) result.set(t.id, workdayOffset(toDay(t.end), lf.get(t.id)!, cal))
+  for (const t of leaves) result.set(t.id, workdayOffset(toDay(t.end), lf.get(t.id)!, c(t)))
   for (const t of tasks) {
     const k = kids(t.id)
     if (k.length) result.set(t.id, Math.min(...k.map((c) => result.get(c.id) ?? Infinity)))
@@ -102,7 +105,7 @@ export function projectWideTasks(tasks: Task[], projectName = ''): Set<string> {
  * Microsoft Project, a finished task can't delay anything, so it isn't
  * critical, and neither is a task that stands for the whole project.
  */
-export function criticalTasks(tasks: Task[], cal: Calendar, slackById = slack(tasks, cal), projectName = ''): Set<string> {
+export function criticalTasks(tasks: Task[], cal: Calendar | ((t: Task) => Calendar), slackById = slack(tasks, cal), projectName = ''): Set<string> {
   const ids = new Set<string>()
   const whole = projectWideTasks(tasks, projectName)
   for (const t of tasks) if (t.progress < 100 && !whole.has(t.id) && (slackById.get(t.id) ?? 1) <= 0) ids.add(t.id)
