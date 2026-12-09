@@ -6,7 +6,7 @@ import { RISK_KINDS } from '../lib/types'
 import type { Project, RiskKind } from '../lib/types'
 import { Field, Modal } from './Modal'
 
-const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions needed' }
+const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions needed', dependency: 'Dependencies' }
 
 const summaryKey = (projectId: string) => `pmc.report.summary.${projectId}`
 
@@ -41,7 +41,7 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const [health, setHealth] = useState<Health>('auto')
   const [summary, setSummary] = useState(() => loadSummary(project.id))
   const [tickets, setTickets] = useState(true)
-  const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: true, issue: true, decision: true })
+  const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: true, issue: true, decision: true, dependency: true })
   const openOf = (kind: RiskKind) => project.risks.filter((r) => r.kind === kind && !r.closed).length
   // A type with nothing open is left out, and its box is greyed.
   const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>

@@ -4,7 +4,7 @@ import type { Calendar } from './calendar'
 import { criticalTasks, projectWideTasks, slack } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf, schedule } from './plan'
-import { orderRisks } from './riskHistory'
+import { isAwaited, orderRisks, usesLikelihood } from './riskHistory'
 import { HEALTH_NAMES, scheduleHealth, statusOf, statusReport } from './statusReport'
 import type { Health, ScheduleHealth } from './statusReport'
 import type { AppState, CrossLink, Project, Risk, RiskKind, Task } from './types'
@@ -263,7 +263,7 @@ export interface ProjectRollup {
   openTickets: number
   /** Open risks and issues. */
   openRisks: number
-  /** Open decisions, still to be made. */
+  /** Open decisions still to be made, and dependencies still to arrive. */
   decisions: number
   /** Links where this project waits on another. */
   waitsOn: number
@@ -296,7 +296,7 @@ export function programSummary(state: AppState, asOf: number): ProgramSummary {
     health: scheduleHealth(project, asOf),
     openTickets: project.tickets.filter((k) => k.status !== 'done').length,
     openRisks: project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).length,
-    decisions: project.risks.filter((r) => !r.closed && r.kind === 'decision').length,
+    decisions: project.risks.filter(isAwaited).length,
     waitsOn: links.filter((l) => l.to === project).length,
     feeds: links.filter((l) => l.from === project).length,
   }))
@@ -420,11 +420,12 @@ export function programReport(state: AppState, opts: ProgramReportOptions): stri
     ['assumption', 'Assumptions', (r) => `${r.likelihood}% chance it proves wrong, `],
     ['issue', 'Issues', () => ''],
     ['decision', 'Decisions needed', () => ''],
+    ['dependency', 'Dependencies', () => ''],
   ]
   for (const [kind, title, what] of SECTIONS) {
     if (!raid[kind]) continue
     const items = state.projects.flatMap((p) =>
-      orderRisks(p.risks.filter((r) => !r.closed && r.kind === kind), kind === 'issue' || kind === 'decision' ? 'impact' : 'exposure').map((r) => ({ p, r })))
+      orderRisks(p.risks.filter((r) => !r.closed && r.kind === kind), usesLikelihood(kind) && kind !== 'issue' ? 'exposure' : 'impact').map((r) => ({ p, r })))
     const weight = { high: 3, medium: 2, low: 1 } as const
     items.sort((a, b) => weight[b.r.impact] - weight[a.r.impact])
     section(title, items.map(({ p, r }) => `${p.key}: ${r.name.trim() || 'Untitled'} (${what(r)}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`), 'None open.')

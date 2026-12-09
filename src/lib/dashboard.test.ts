@@ -82,6 +82,15 @@ it('lists open decisions still to be made, high impact first', () => {
   expect(out.risks.map((r) => r.name)).toEqual(['r'])
 })
 
+it('lists open dependencies with the decisions, decisions first at the same impact', () => {
+  const r = (name: string, kind: Risk['kind'], impact: Risk['impact'], extra: Partial<Risk> = {}): Risk => ({ id: name, name, kind, impact, likelihood: 50, notes: '', ...extra })
+  const p = project([], { risks: [r('dep', 'dependency', 'high'), r('dec', 'decision', 'high'), r('low dep', 'dependency', 'low'), r('done', 'dependency', 'high', { closed: '2026-12-01' })] })
+  const out = dashboard(p, asOf)
+  expect(out.decisions.map((x) => x.name)).toEqual(['dec', 'dep', 'low dep'])
+  expect(out.decisionsOpen).toBe(3)
+  expect(out.risks).toEqual([])
+})
+
 it('puts the biggest risks first', () => {
   const risk = (name: string, impact: 'low' | 'medium' | 'high', likelihood: number) => ({ id: name, name, kind: 'risk' as const, impact, likelihood, notes: '' })
   const p = project([], { risks: [risk('a', 'low', 90), risk('b', 'high', 50), risk('c', 'medium', 80), risk('d', 'low', 10)] })

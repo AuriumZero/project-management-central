@@ -491,7 +491,7 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
           <p>Nothing to import was found in <b>{fileName}</b>.</p>
           <p className="note">
             The first rows of a sheet need column headings. For tasks, use Task (or Name) plus any of Start, Finish, Days,
-            % Complete, Assignee, Predecessors and Notes. For the RAID log, use Item (or Risk) plus Impact or Likelihood, and optionally Type (Risk, Assumption, Issue or Decision) and Notes.
+            % Complete, Assignee, Predecessors and Notes. For the RAID log, use Item (or Risk) plus Impact or Likelihood, and optionally Type (Risk, Assumption, Issue, Decision or Dependency) and Notes.
             For tickets, use Title plus Status or Priority, and optionally Type, Due, Description and Deliverable (the plan task each ticket belongs to).
             A file exported from this app works as a template.
           </p>

@@ -4,6 +4,7 @@ import { formatVariance } from '../lib/baseline'
 import { relativeDays } from '../lib/dashboard'
 import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { projectSummary } from '../lib/plan'
+import { isAwaited, kindLabel, kindRank } from '../lib/riskHistory'
 import { LINK_STATE_NAMES, nodeKey, programLinks, programName, programReport, programSlack, programSummary } from '../lib/program'
 import type { ProgramLink } from '../lib/program'
 import { ganttLayout, ROW_HEIGHT } from '../lib/schedule'
@@ -159,8 +160,8 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
     .flatMap((p) => p.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).map((r) => ({ p, r })))
     .sort((a, b) => IMPACT_WEIGHT[b.r.impact] * b.r.likelihood - IMPACT_WEIGHT[a.r.impact] * a.r.likelihood)
   const decisions = state.projects
-    .flatMap((p) => p.risks.filter((r) => !r.closed && r.kind === 'decision').map((r) => ({ p, r })))
-    .sort((a, b) => IMPACT_WEIGHT[b.r.impact] - IMPACT_WEIGHT[a.r.impact])
+    .flatMap((p) => p.risks.filter(isAwaited).map((r) => ({ p, r })))
+    .sort((a, b) => IMPACT_WEIGHT[b.r.impact] - IMPACT_WEIGHT[a.r.impact] || kindRank(a.r.kind) - kindRank(b.r.kind))
 
   return (
     <div className="dash program-dash">
@@ -199,7 +200,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
               <tr>
                 <th>Project</th><th>Status</th><th>Complete</th><th>Finish</th><th>vs baseline</th>
                 <th title="Unfinished tasks past their finish date">Past due</th><th>Open tickets</th>
-                <th title="Open risks and issues">Risks &amp; issues</th><th>Decisions</th>
+                <th title="Open risks and issues">Risks &amp; issues</th><th title="Open decisions and dependencies">Decisions &amp; deps</th>
                 <th title="Milestones it waits on from other projects / tasks in other projects waiting on it">Waits on / feeds</th>
               </tr>
             </thead>
@@ -297,7 +298,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
       </section>
 
       <section className="dash-card" aria-labelledby="pg-decisions">
-        <header><h2 id="pg-decisions">Decisions needed{decisions.length > 0 && <span className="n">{decisions.length}</span>}</h2></header>
+        <header><h2 id="pg-decisions">Decisions &amp; dependencies{decisions.length > 0 && <span className="n">{decisions.length}</span>}</h2></header>
         {decisions.length ? (
           <ul className="dash-list">
             {decisions.slice(0, 5).map(({ p, r }) => (
@@ -305,14 +306,14 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                 <button className="dash-row" onClick={() => onOpenProject(p.id, 'risks')}>
                   <span className="what">
                     <span className="nm"><span className="k">{p.key}</span> {r.name.trim() || 'Untitled'}</span>
-                    <small>{projectName(p)}</small>
+                    <small>{kindLabel(r.kind)} · {projectName(p)}</small>
                   </span>
                   <span className={impactPill(r)}>{cap(r.impact)} impact</span>
                 </button>
               </li>
             ))}
           </ul>
-        ) : <p className="note">No decisions waiting in any project.</p>}
+        ) : <p className="note">No decisions or dependencies waiting in any project.</p>}
       </section>
     </div>
   )
@@ -536,7 +537,7 @@ export function ProgramDialog({ state, dispatch, onClose }: { state: AppState; d
   )
 }
 
-const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions needed' }
+const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions needed', dependency: 'Dependencies' }
 
 /** Copies text, falling back to selecting it where the clipboard API is blocked. */
 async function copyText(text: string, field: HTMLTextAreaElement | null): Promise<boolean> {
@@ -559,7 +560,7 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
   const [health, setHealth] = useState<Health>('auto')
   const [summary, setSummary] = useState(() => { try { return localStorage.getItem(PROGRAM_SUMMARY_KEY) ?? '' } catch { return '' } })
   const [details, setDetails] = useState(false)
-  const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: false, issue: true, decision: true })
+  const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: false, issue: true, decision: true, dependency: true })
   const openOf = (kind: RiskKind) => state.projects.reduce((n, p) => n + p.risks.filter((r) => r.kind === kind && !r.closed).length, 0)
   const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>
   const output = useRef<HTMLTextAreaElement>(null)

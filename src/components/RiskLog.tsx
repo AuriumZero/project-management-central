@@ -2,8 +2,8 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } fro
 import type { ClipboardEvent, Dispatch, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, toDay, today } from '../lib/dates'
 import { parseClipboard, parsePercent } from '../lib/paste'
-import { describeChange, kindLabel, kindRank, orderRisks, raidIds, RISK_ORDERS, usesLikelihood } from '../lib/riskHistory'
-import type { RiskOrder } from '../lib/riskHistory'
+import { describeChange, kindLabel, kindRank, orderRisks, RAID_GROUPS, raidGroup, raidIds, RISK_ORDERS, usesLikelihood } from '../lib/riskHistory'
+import type { RaidGroup, RiskOrder } from '../lib/riskHistory'
 import { makeId } from '../lib/storage'
 import { IMPACTS, RISK_KINDS } from '../lib/types'
 import type { Impact, Project, Risk, RiskKind } from '../lib/types'
@@ -31,7 +31,7 @@ const COLUMNS: { key: SortKey; cls: string; label: string; title?: string }[] = 
   { key: 'name', cls: 'r-name', label: 'Item' },
   { key: 'kind', cls: 'r-kind', label: 'Type' },
   { key: 'impact', cls: 'r-impact', label: 'Impact' },
-  { key: 'likelihood', cls: 'r-likely', label: 'Likelihood', title: "How likely a risk is to happen, or an assumption to prove wrong. An issue already has, so it's 100%. Decisions don't have one." },
+  { key: 'likelihood', cls: 'r-likely', label: 'Likelihood', title: "How likely a risk is to happen, or an assumption to prove wrong. An issue already has, so it's 100%. Decisions and dependencies don't have one." },
   { key: 'notes', cls: 'r-notes', label: 'Notes' },
 ]
 /** Starting widths in pixels. Notes also takes up any spare room so the table fills its box. */
@@ -47,11 +47,11 @@ const newRisk = (kind: RiskKind = 'risk'): Risk => ({
 })
 
 type Show = 'open' | 'closed' | 'all'
-type TypeFilter = 'all' | RiskKind
+type TypeFilter = 'all' | RaidGroup
 const SHOW_KEY = 'pmc.ui.riskShow'
 const ORDER_KEY = 'pmc.ui.riskOrder'
 const TYPE_KEY = 'pmc.ui.riskType'
-const PLURAL: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions' }
+const PLURAL: Record<RaidGroup, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions & dependencies' }
 function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
     const v = localStorage.getItem(key)
@@ -63,8 +63,11 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* not critical */ }
 }
 
-/** Makes the RAID log open on one type, e.g. when the dashboard links to decisions. */
-export const showRaidType = (kind: RiskKind | 'all') => remember(TYPE_KEY, kind)
+/**
+ * Makes the RAID log open on one type, e.g. when the dashboard links to
+ * decisions. Decisions and dependencies share the D.
+ */
+export const showRaidType = (kind: RiskKind | 'all') => remember(TYPE_KEY, kind === 'all' ? kind : raidGroup(kind))
 
 const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -80,7 +83,7 @@ export function sortRisks(risks: Risk[], sort: Sort | null): Risk[] {
     notes: (r) => r.notes.toLowerCase(),
   }
   const key = rank[sort.key]
-  // Decisions have no likelihood, so they go last whichever way it is sorted.
+  // Decisions and dependencies have no likelihood, so they go last whichever way it is sorted.
   const blank = (r: Risk) => sort.key === 'likelihood' && !usesLikelihood(r.kind)
   return [...risks].sort((a, b) => {
     if (blank(a) !== blank(b)) return blank(a) ? 1 : -1
@@ -97,7 +100,7 @@ function pastedValue(column: string, text: string): Partial<Omit<Risk, 'id'>> | 
   switch (column) {
     case 'r-name': return t ? { name: t } : null
     case 'r-kind': {
-      const kind = RISK_KINDS.find(([k, label]) => lower === k || lower === label.toLowerCase() || lower === k[0])?.[0]
+      const kind = lower === 'dep' ? 'dependency' : RISK_KINDS.find(([k, label]) => lower === k || lower === label.toLowerCase() || lower === k[0])?.[0]
       return kind ? { kind } : null
     }
     case 'r-impact': {
@@ -122,16 +125,16 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const [order, setOrderState] = useState<RiskOrder>(() => remembered(ORDER_KEY, RISK_ORDERS.map(([o]) => o), 'own'))
   const setShow = (v: Show) => { setShowState(v); remember(SHOW_KEY, v) }
   const setOrder = (v: RiskOrder) => { setOrderState(v); setSort(null); remember(ORDER_KEY, v) }
-  const [typeFilter, setTypeState] = useState<TypeFilter>(() => remembered(TYPE_KEY, ['all', ...RISK_KINDS.map(([k]) => k)] as const, 'all'))
+  const [typeFilter, setTypeState] = useState<TypeFilter>(() => remembered(TYPE_KEY, ['all', ...RAID_GROUPS] as const, 'all'))
   const setType = (v: TypeFilter) => { setTypeState(v); remember(TYPE_KEY, v) }
   const [closing, setClosing] = useState<Risk | null>(null)
   const [historyOf, setHistoryOf] = useState<string | null>(null)
-  const ofType = typeFilter === 'all' ? risks : risks.filter((r) => r.kind === typeFilter)
+  const ofType = typeFilter === 'all' ? risks : risks.filter((r) => raidGroup(r.kind) === typeFilter)
   const openCount = ofType.filter((r) => !r.closed).length
   const closedCount = ofType.length - openCount
   const byStatus = (r: Risk) => (show === 'all' ? true : show === 'open' ? !r.closed : !!r.closed)
   const shown = ofType.filter(byStatus)
-  const typeCount = (k: RiskKind) => risks.filter((r) => r.kind === k && byStatus(r)).length
+  const typeCount = (k: RaidGroup) => risks.filter((r) => raidGroup(r.kind) === k && byStatus(r)).length
   const adding = typeFilter === 'all' ? 'risk' : typeFilter
   const what = typeFilter === 'all' ? 'items' : PLURAL[typeFilter].toLowerCase()
   const rows = sort ? sortRisks(shown, sort) : orderRisks(shown, order)
@@ -139,8 +142,8 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const reordered = Boolean(sort) || order !== 'own'
   const numById = raidIds(risks)
 
-  const addRisk = () => {
-    const risk = newRisk(adding)
+  const addRisk = (kind: RiskKind = adding) => {
+    const risk = newRisk(kind)
     dispatch({ type: 'addRisk', risk })
     if (show === 'closed') setShow('open')
     setFocusId(risk.id)
@@ -306,8 +309,8 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     return (
       <div className="blank">
         <h2>Nothing in the RAID log yet</h2>
-        <p>Log the project's risks (what could go wrong), assumptions (what you're taking as true), issues (what has already gone wrong) and decisions (what was agreed), with how big the impact is. You can also paste rows copied from Excel.</p>
-        <button className="btn primary" onClick={addRisk}>Add the first {kindLabel(adding).toLowerCase()}</button>
+        <p>Log the project's risks (what could go wrong), assumptions (what you're taking as true), issues (what has already gone wrong), decisions (what needs agreeing) and dependencies (what you're waiting on from others), with how big the impact is. You can also paste rows copied from Excel.</p>
+        <button className="btn primary" onClick={() => addRisk()}>Add the first {kindLabel(adding).toLowerCase()}</button>
       </div>
     )
   }
@@ -318,7 +321,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     <div className="risk-bar">
       <div className="seg" role="group" aria-label="Type">
         <button aria-pressed={typeFilter === 'all'} onClick={() => setType('all')}>All types</button>
-        {RISK_KINDS.map(([k]) => (
+        {RAID_GROUPS.map((k) => (
           <button key={k} aria-pressed={typeFilter === k} onClick={() => setType(k)} data-kind={k}>{PLURAL[k]} <span className="seg-n">{typeCount(k)}</span></button>
         ))}
       </div>
@@ -379,7 +382,8 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
         </tbody>
       </table>
       <div className="g-add">
-        <button className="btn ghost small" onClick={addRisk}>+ Add {kindLabel(adding).toLowerCase()}</button>
+        <button className="btn ghost small" onClick={() => addRisk()}>+ Add {kindLabel(adding).toLowerCase()}</button>
+        {typeFilter === 'decision' && <button className="btn ghost small" onClick={() => addRisk('dependency')}>+ Add dependency</button>}
       </div>
     </div>
     {closing && (
@@ -410,6 +414,7 @@ const RESOLUTION_HINT: Record<RiskKind, string> = {
   assumption: 'Whether it held, e.g. confirmed by the client, or proved wrong and what changed',
   issue: 'How it was resolved',
   decision: 'What was decided, and by whom',
+  dependency: 'Whether it arrived, e.g. delivered by the vendor on 3 March',
 }
 
 function CloseRiskDialog({ risk, onCancel, onClose }: { risk: Risk; onCancel: () => void; onClose: (resolution: string) => void }) {
@@ -476,7 +481,8 @@ interface RiskRowProps {
   onHistory: () => void
 }
 
-const article = (kind: RiskKind) => (kind === 'risk' || kind === 'decision' ? 'A' : 'An')
+const article = (kind: RiskKind) => (kind === 'assumption' || kind === 'issue' ? 'An' : 'A')
+const PLURAL_KIND: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions', dependency: 'Dependencies' }
 
 function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripKey, onClose, onHistory }: RiskRowProps) {
   const [armed, setArmed] = useState(false)
@@ -538,7 +544,7 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
             <TextCell value={String(risk.likelihood)} label={`Likelihood of ${name}, in percent`} inputMode="numeric" className="mono" onCommit={commitLikelihood} />
             <span aria-hidden="true">%</span>
           </span>
-        ) : <span className="na" title="Decisions don't have a likelihood">—</span>}
+        ) : <span className="na" title={`${PLURAL_KIND[risk.kind]} don't have a likelihood`}>—</span>}
       </td>
       <td className="r-notes">
         <NotesCell value={risk.notes} label={`Notes for ${name}`} onCommit={(v) => update({ notes: v })} />

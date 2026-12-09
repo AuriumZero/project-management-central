@@ -1,7 +1,7 @@
 import { finishVariance } from './baseline'
 import { calendarOf } from './calendar'
 import { toDay } from './dates'
-import { orderRisks } from './riskHistory'
+import { isAwaited, orderRisks } from './riskHistory'
 import { scheduleHealth, statusOf } from './statusReport'
 import type { ScheduleHealth, TaskState } from './statusReport'
 import { STATUSES } from './types'
@@ -56,9 +56,12 @@ export interface Dashboard {
   tickets: TicketSummary
   /** The biggest risks and issues, by impact times likelihood. */
   risks: Risk[]
-  /** Open decisions in the RAID log, still to be made: high impact first, then in log order. */
+  /**
+   * Open decisions (still to be made) and dependencies (still to arrive) in
+   * the RAID log: high impact first, then decisions before dependencies, then in log order.
+   */
   decisions: Risk[]
-  /** How many open decisions there are in all. */
+  /** How many open decisions and dependencies there are in all. */
   decisionsOpen: number
 }
 
@@ -107,7 +110,7 @@ export function dashboard(project: Project, asOf: number, limits = { milestones:
       || a.num - b.num)
     .slice(0, limits.tickets)
 
-  const openDecisions = project.risks.filter((r) => !r.closed && r.kind === 'decision')
+  const openDecisions = project.risks.filter(isAwaited)
 
   return {
     health,

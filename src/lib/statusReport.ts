@@ -4,7 +4,7 @@ import type { Calendar } from './calendar'
 import { projectWideTasks } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf } from './plan'
-import { orderRisks } from './riskHistory'
+import { orderRisks, usesLikelihood } from './riskHistory'
 import { STATUSES } from './types'
 import type { Baseline, Project, Risk, RiskKind, Task, Ticket } from './types'
 
@@ -301,7 +301,8 @@ export function statusReport(project: Project, opts: ReportOptions): string {
   }
 
   // The RAID log, one section per type that was asked for, open items only:
-  // risks and assumptions by impact × likelihood, issues and decisions by impact.
+  // risks and assumptions by impact × likelihood, issues, decisions and
+  // dependencies by impact.
   const raid = opts.raid ?? {}
   const open = project.risks.filter((r) => !r.closed)
   const line = (r: Risk, what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
@@ -310,11 +311,12 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     ['assumption', 'Assumptions', (r) => `${r.likelihood}% chance it proves wrong, `],
     ['issue', 'Issues', () => ''],
     ['decision', 'Decisions needed', () => ''],
+    ['dependency', 'Dependencies', () => ''],
   ]
   for (const [kind, title, what] of RAID_SECTIONS) {
     if (!raid[kind]) continue
     const items = orderRisks(open.filter((r) => r.kind === kind), 'exposure')
-    section(title, (kind === 'issue' || kind === 'decision' ? orderRisks(items, 'impact') : items).map((r) => line(r, what(r))), 'None open.')
+    section(title, (usesLikelihood(kind) && kind !== 'issue' ? items : orderRisks(items, 'impact')).map((r) => line(r, what(r))), 'None open.')
   }
 
   return lines.join('\n')

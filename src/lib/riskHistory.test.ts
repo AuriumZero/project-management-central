@@ -62,8 +62,8 @@ describe('orderRisks', () => {
 
 describe('raidIds', () => {
   it('numbers each type separately, with its letter', () => {
-    const log = [risk('a'), risk('b', { kind: 'issue' }), risk('c'), risk('d', { kind: 'assumption' }), risk('e', { kind: 'decision' }), risk('f', { kind: 'issue' })]
-    expect([...raidIds(log).values()]).toEqual(['R1', 'I1', 'R2', 'A1', 'D1', 'I2'])
+    const log = [risk('a'), risk('b', { kind: 'issue' }), risk('c'), risk('d', { kind: 'assumption' }), risk('e', { kind: 'decision' }), risk('f', { kind: 'issue' }), risk('g', { kind: 'dependency' })]
+    expect([...raidIds(log).values()]).toEqual(['R1', 'I1', 'R2', 'A1', 'D1', 'I2', 'Dep1'])
   })
 
   it('records a change of type by its name', () => {
