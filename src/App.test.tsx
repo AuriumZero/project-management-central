@@ -42,14 +42,15 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('calls out decisions that need making and opens them in the RAID log', async () => {
+  it('calls out decisions and dependencies still open and opens them in the RAID log', async () => {
     const user = userEvent.setup()
     render(<App initialState={seedState()} />)
-    const decisions = screen.getByRole('region', { name: /^Decisions needed/ })
+    const decisions = screen.getByRole('region', { name: /^Decisions & dependencies/ })
+    expect(within(decisions).getByRole('button', { name: /New hosting account from IT.*Dependency/ })).toBeInTheDocument()
     await user.click(within(decisions).getByRole('button', { name: /Big-bang launch/ }))
     expect(screen.getByRole('tab', { name: 'RAID log' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('button', { name: 'Decisions 1' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)).toEqual(['Big-bang launch or staged migration'])
+    expect(screen.getByRole('button', { name: 'Decisions & dependencies 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((i) => (i as HTMLInputElement).value)).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
   })
 
   it('switches between light and dark, and remembers the choice', async () => {
@@ -197,14 +198,14 @@ describe('App', () => {
   it('classifies, sorts and pastes risks', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('tab', { name: 'RAID log' }))
-    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)
+    const names = () => screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((i) => (i as HTMLInputElement).value)
     expect(screen.getByLabelText('Type of Front-end developer on leave for a week in October')).toHaveValue('issue')
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
     expect(names()[0]).toBe('Product data from the old CMS exports cleanly')
-    expect(names().at(-1)).toBe('Big-bang launch or staged migration')
+    expect(names().slice(-2)).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
     await user.click(screen.getByRole('button', { name: /Likelihood/ }))
     expect(names()[0]).toBe('Front-end developer on leave for a week in October')
-    expect(names().at(-1)).toBe('Big-bang launch or staged migration')
+    expect(names().slice(-2)).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
     await user.click(screen.getByRole('button', { name: /^ID/ }))
     await user.click(screen.getByRole('button', { name: '+ Item' }))
     await user.paste('Supplier goes bust\tRisk\tHigh\t10%\nPrinter broke\tIssue\tlow\t100%\tReplaced it')
@@ -256,14 +257,15 @@ describe('App', () => {
   it('filters the RAID log by type and adds items of the type shown', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('tab', { name: 'RAID log' }))
-    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((i) => (i as HTMLInputElement).value)
+    const names = () => screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((i) => (i as HTMLInputElement).value)
     const types = within(screen.getByRole('group', { name: 'Type' }))
     expect(types.getByRole('button', { name: 'Risks 2' })).toBeInTheDocument()
     expect(types.getByRole('button', { name: 'Assumptions 1' })).toBeInTheDocument()
 
-    await user.click(types.getByRole('button', { name: 'Decisions 1' }))
-    expect(names()).toEqual(['Big-bang launch or staged migration'])
-    expect(screen.queryByLabelText(/^Likelihood of Launch/)).not.toBeInTheDocument()
+    await user.click(types.getByRole('button', { name: 'Decisions & dependencies 2' }))
+    expect(names()).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
+    expect(screen.getByLabelText('Item Dep1')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Likelihood of (Big-bang|New hosting)/)).not.toBeInTheDocument()
     expect(localStorage.getItem('pmc.ui.riskType')).toBe('decision')
 
     await user.click(screen.getByRole('button', { name: '+ Item' }))
@@ -271,10 +273,16 @@ describe('App', () => {
     expect(loadState()!.projects[0].risks.at(-1)).toMatchObject({ kind: 'decision', name: 'New decision' })
     expect(screen.getByLabelText('Item D2')).toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: '+ Add dependency' }))
+    expect(screen.getByDisplayValue('New dependency')).toHaveFocus()
+    expect(loadState()!.projects[0].risks.at(-1)).toMatchObject({ kind: 'dependency', name: 'New dependency' })
+    expect(screen.getByLabelText('Item Dep2')).toBeInTheDocument()
+
     await user.selectOptions(screen.getByLabelText('Type of New decision'), 'assumption')
-    expect(names()).toEqual(['Big-bang launch or staged migration'])
+    await user.selectOptions(screen.getByLabelText('Type of New dependency'), 'issue')
+    expect(names()).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
     await user.click(types.getByRole('button', { name: 'All types' }))
-    expect(names()).toHaveLength(6)
+    expect(names()).toHaveLength(8)
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'impact')
     expect(names().slice(0, 2)).toEqual(['Content owners are slow to sign off copy', 'Big-bang launch or staged migration'])
   })
@@ -356,12 +364,12 @@ describe('App', () => {
   it('closes out a risk, keeping it and its history, and sorts by type, impact and likelihood', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('tab', { name: 'RAID log' }))
-    const names = () => screen.getAllByLabelText(/^Item [RAID]\d+$/).map((el) => (el as HTMLInputElement).value)
+    const names = () => screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((el) => (el as HTMLInputElement).value)
     await user.selectOptions(screen.getByLabelText('Impact of Old blog URLs break on launch'), 'high')
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'triage')
     expect(names()).toEqual([
       'Content owners are slow to sign off copy', 'Old blog URLs break on launch', 'Product data from the old CMS exports cleanly',
-      'Front-end developer on leave for a week in October', 'Big-bang launch or staged migration',
+      'Front-end developer on leave for a week in October', 'Big-bang launch or staged migration', 'New hosting account from IT',
     ])
 
     await user.click(screen.getByRole('button', { name: 'Close Old blog URLs break on launch' }))
@@ -716,6 +724,9 @@ describe('Status report', () => {
     expect(text.value).toContain('\nASSUMPTIONS\n')
     await user.click(within(dialog).getByLabelText('Decisions needed'))
     expect(text.value).not.toContain('DECISIONS NEEDED')
+    expect(text.value).toContain('\nDEPENDENCIES\n• New hosting account from IT (high impact)')
+    await user.click(within(dialog).getByLabelText('Dependencies'))
+    expect(text.value).not.toContain('DEPENDENCIES')
 
     await user.click(within(dialog).getByRole('button', { name: 'Copy report' }))
     expect(await navigator.clipboard.readText()).toBe(text.value)

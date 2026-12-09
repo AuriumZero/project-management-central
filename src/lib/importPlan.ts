@@ -43,7 +43,7 @@ const TASK_HEADINGS: [TaskField, string[]][] = [
 ]
 
 const RISK_HEADINGS: [RiskField, string[]][] = [
-  ['name', ['item', 'raiditem', 'riskorissue', 'riskissue', 'risk', 'issue', 'assumption', 'decision', 'riskdescription', 'issuedescription', 'title', 'name', 'description', 'summary']],
+  ['name', ['item', 'raiditem', 'riskorissue', 'riskissue', 'risk', 'issue', 'assumption', 'decision', 'dependency', 'riskdescription', 'issuedescription', 'title', 'name', 'description', 'summary']],
   ['kind', ['type', 'classification', 'category', 'kind']],
   ['impact', ['impact', 'severity', 'consequence']],
   ['likelihood', ['likelihood', 'probability', 'possibility', 'chance']],
@@ -356,6 +356,7 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
 function kindOf(text: string): RiskKind {
   const t = text.trim().toLowerCase()
   if (/assum/.test(t) || t === 'a') return 'assumption'
+  if (/depend/.test(t) || t === 'dep') return 'dependency'
   if (/decision|decided/.test(t) || t === 'd') return 'decision'
   if (/issue/.test(t) || t === 'i') return 'issue'
   return 'risk'

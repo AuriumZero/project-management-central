@@ -49,7 +49,7 @@ describe('importing from Excel', () => {
     const project = seedState(todayDay).projects[0]
     project.risks[1] = { ...project.risks[1], closed: '2026-09-28', resolution: 'Redirects tested' }
     const back = readPlan(await readWorkbook(planWorkbook(project, todayDay)), project.workWeek, todayDay)
-    expect(back.risks.map((r) => [r.closed, r.resolution])).toEqual([[undefined, undefined], ['2026-09-28', 'Redirects tested'], [undefined, undefined], [undefined, undefined], [undefined, undefined]])
+    expect(back.risks.map((r) => [r.closed, r.resolution])).toEqual([[undefined, undefined], ['2026-09-28', 'Redirects tested'], [undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]])
   })
 
   it('reads a Microsoft Project style sheet from a compressed workbook', async () => {
@@ -125,10 +125,10 @@ describe('importing from Excel', () => {
     ])
   })
 
-  it('reads all four RAID types', () => {
-    const csv = ['Item,Type,Impact', 'Vendor late,Risk,High', 'Budget holds,Assumption,Medium', 'Server down,I,Low', 'Use AWS,Decision,High', 'Hire,Something else,Low'].join('\n')
+  it('reads every RAID type, dependencies included', () => {
+    const csv = ['Item,Type,Impact', 'Vendor late,Risk,High', 'Budget holds,Assumption,Medium', 'Server down,I,Low', 'Use AWS,Decision,High', 'API keys from vendor,Dependency,High', 'Hire,Something else,Low'].join('\n')
     const { risks } = readPlan(readCsv(csv, 'raid'), 'weekdays', todayDay)
-    expect(risks.map((r) => r.kind)).toEqual(['risk', 'assumption', 'issue', 'decision', 'risk'])
+    expect(risks.map((r) => r.kind)).toEqual(['risk', 'assumption', 'issue', 'decision', 'dependency', 'risk'])
   })
 
   it('reports predecessors it cannot read and keeps the task', () => {

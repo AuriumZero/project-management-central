@@ -60,6 +60,7 @@ export function seedState(todayDay = today()): AppState {
     risk('Front-end developer on leave for a week in October', 'medium', 100, 'Already confirmed, so this is an issue. Alex covers code review.'),
     { ...risk('Product data from the old CMS exports cleanly', 'medium', 30, 'If it doesn\'t, product pages need a manual clean-up pass.'), kind: 'assumption' },
     { ...risk('Big-bang launch or staged migration', 'high', 50, 'Morgan to decide before the design review. Staged is safer but means running both sites for a month.'), kind: 'decision' },
+    { ...risk('New hosting account from IT', 'high', 50, 'Needed before the build can be deployed anywhere. IT have it in their queue; chase for a date.'), kind: 'dependency' },
   ]
   const person = (name: string, role: string, influence: Stakeholder['influence'], interest: Stakeholder['interest'], owns: string[], affectedBy: string[], notes = ''): Stakeholder =>
     ({ id: makeId(), name, role, contact: '', influence, interest, owns: owns.map((k) => id[k]), affectedBy: affectedBy.map((k) => id[k]), notes })

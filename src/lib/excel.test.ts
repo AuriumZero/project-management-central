@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { planFileName, planWorkbook } from './excel'
 import { toDay } from './dates'
 import { seedState } from './storage'
+import { usesLikelihood } from './riskHistory'
 import { unzip } from '../test/unzip'
 
 const project = seedState().projects[0]
@@ -18,9 +19,9 @@ describe('Excel export', () => {
 
   it('logs every risk with its impact, likelihood and wrapped notes', () => {
     const risks = files.get('xl/worksheets/sheet3.xml')!
-    for (const r of project.risks.filter((r) => r.kind !== 'decision')) expect(risks).toContain(`<v>${r.likelihood / 100}</v>`)
-    for (const kind of ['Risk', 'Assumption', 'Issue', 'Decision']) expect(risks).toContain(`>${kind}</t>`)
-    for (const id of ['R1', 'R2', 'I1', 'A1', 'D1']) expect(risks).toContain(`>${id}</t>`)
+    for (const r of project.risks.filter((r) => usesLikelihood(r.kind))) expect(risks).toContain(`<v>${r.likelihood / 100}</v>`)
+    for (const kind of ['Risk', 'Assumption', 'Issue', 'Decision', 'Dependency']) expect(risks).toContain(`>${kind}</t>`)
+    for (const id of ['R1', 'R2', 'I1', 'A1', 'D1', 'Dep1']) expect(risks).toContain(`>${id}</t>`)
     expect(risks).toContain('>High</t>')
     expect(files.get('xl/styles.xml')).toContain('wrapText="1"')
   })

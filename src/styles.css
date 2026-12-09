@@ -308,6 +308,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .cell.kind[data-kind=issue] { color: var(--p-urgent) }
 .cell.kind[data-kind=assumption] { color: var(--p-medium) }
 .cell.kind[data-kind=decision] { color: var(--accent) }
+.cell.kind[data-kind=dependency] { color: var(--accent) }
 .risk-table .na { display: inline-block; width: 52px; padding: 4px 6px; text-align: right; color: var(--muted) }
 .seg .seg-n { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; margin-left: 2px }
 .risk-table .r-actions { text-align: right }

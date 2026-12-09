@@ -1,25 +1,38 @@
 import { IMPACTS, RISK_KINDS } from './types'
 import type { ISODate, Risk, RiskChange, RiskKind } from './types'
 
-/** `Risk`, `Assumption`, `Issue` or `Decision`. */
+/** `Risk`, `Assumption`, `Issue`, `Decision` or `Dependency`. */
 export const kindLabel = (kind: RiskKind) => RISK_KINDS.find(([k]) => k === kind)?.[1] ?? 'Risk'
 
-/** Decisions record a choice, so they have no likelihood. */
-export const usesLikelihood = (kind: RiskKind) => kind !== 'decision'
+/**
+ * Decisions record a choice and dependencies something the project is waiting
+ * on, so neither has a likelihood.
+ */
+export const usesLikelihood = (kind: RiskKind) => kind !== 'decision' && kind !== 'dependency'
 
-/** Position in RAID order: risk, assumption, issue, decision. */
+/**
+ * The RAID letter a type is filed under. The D covers both decisions and
+ * dependencies: things the project needs from someone before it can go on.
+ */
+export type RaidGroup = Exclude<RiskKind, 'dependency'>
+export const raidGroup = (kind: RiskKind): RaidGroup => (kind === 'dependency' ? 'decision' : kind)
+export const RAID_GROUPS: readonly RaidGroup[] = ['risk', 'assumption', 'issue', 'decision']
+
+/** Position in RAID order: risk, assumption, issue, decision, dependency. */
 export const kindRank = (kind: RiskKind) => Math.max(0, RISK_KINDS.findIndex(([k]) => k === kind))
+
+const PREFIX: Record<RiskKind, string> = { risk: 'R', assumption: 'A', issue: 'I', decision: 'D', dependency: 'Dep' }
 
 /**
  * Each entry's ID: its type's letter and its place among entries of that type
- * in the log, e.g. R1, R2, A1, I1, D1.
+ * in the log, e.g. R1, R2, A1, I1, D1, Dep1.
  */
 export function raidIds(risks: Risk[]): Map<string, string> {
   const counts = new Map<RiskKind, number>()
   return new Map(risks.map((r) => {
     const n = (counts.get(r.kind) ?? 0) + 1
     counts.set(r.kind, n)
-    return [r.id, `${kindLabel(r.kind)[0]}${n}`]
+    return [r.id, `${PREFIX[r.kind] ?? 'R'}${n}`]
   }))
 }
 
@@ -102,11 +115,11 @@ export const RISK_ORDERS: ReadonlyArray<readonly [RiskOrder, string]> = [
 
 const IMPACT_RANK = { low: 1, medium: 2, high: 3 } as const
 
-/** Impact × likelihood. Decisions have no likelihood, so they score lowest. */
+/** Impact × likelihood. Decisions and dependencies have no likelihood, so they score lowest. */
 export const exposure = (r: Risk) => (usesLikelihood(r.kind) ? IMPACT_RANK[r.impact] * r.likelihood : -1)
 
 /**
- * `triage`: RAID order (risks, assumptions, issues, decisions), then high
+ * `triage`: RAID order (risks, assumptions, issues, decisions, dependencies), then high
  * impact first, then most likely first. `impact`: high impact first, then RAID
  * order, then most likely. `exposure`: impact × likelihood, highest first.
  * Ties keep your own order.
@@ -126,3 +139,6 @@ export function orderRisks(risks: Risk[], order: RiskOrder): Risk[] {
 }
 
 export const isOpen = (r: Risk) => !r.closed
+
+/** A decision still to be made or a dependency still to arrive: what the project is waiting on. */
+export const isAwaited = (r: Risk) => !r.closed && raidGroup(r.kind) === 'decision'

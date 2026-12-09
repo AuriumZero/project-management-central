@@ -97,9 +97,9 @@ export type Impact = 'low' | 'medium' | 'high'
  * already has; an assumption is taken as true for planning and might prove
  * wrong; a decision records a choice that was made.
  */
-export type RiskKind = 'risk' | 'assumption' | 'issue' | 'decision'
+export type RiskKind = 'risk' | 'assumption' | 'issue' | 'decision' | 'dependency'
 
-/** An entry in the RAID log (risks, assumptions, issues and decisions). Named Risk for older saves. */
+/** An entry in the RAID log (risks, assumptions, issues, decisions and dependencies). Named Risk for older saves. */
 export interface Risk {
   id: string
   name: string
@@ -242,5 +242,6 @@ export const RISK_KINDS: ReadonlyArray<readonly [RiskKind, string]> = [
   ['assumption', 'Assumption'],
   ['issue', 'Issue'],
   ['decision', 'Decision'],
+  ['dependency', 'Dependency'],
 ]
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month']
