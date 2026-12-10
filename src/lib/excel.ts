@@ -7,7 +7,10 @@ import { raidDate, waitingTask } from './raidDates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
 import { feederOf } from './program'
-import { BUDGET_STATE_NAMES, isFlagged, totals } from './budget'
+import { BUDGET_STATE_NAMES, isFlagged, refLabel, totals } from './budget'
+import { changeId, kindName, statusName } from './changes'
+import { earnedValue, hasEarnedValue } from './earnedValue'
+import type { EvFigures } from './earnedValue'
 import type { AppState, Project, Risk, Task } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
@@ -67,6 +70,11 @@ const STYLES = {
   totalPct: { bold: true, fill: C.tint, underline: C.line, align: 'center', numFmt: '0%' },
   flagOver: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center' },
   flagNear: { bold: true, color: '#c2410c', underline: C.line, valign: 'top', align: 'center' },
+  // Earned value.
+  index: { underline: C.line, valign: 'top', align: 'center', numFmt: '0.00' },
+  indexPoor: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center', numFmt: '0.00' },
+  totalIndex: { bold: true, fill: C.tint, underline: C.line, align: 'center', numFmt: '0.00' },
+  daysSigned: { underline: C.line, valign: 'top', align: 'center', numFmt: '+0;-0;0' },
 } satisfies Record<string, CellStyle>
 
 type StyleName = keyof typeof STYLES
@@ -371,6 +379,75 @@ function budgetSheet(project: Project): Sheet {
   }
 }
 
+/**
+ * The change request log: one row per change with its impact and decision,
+ * waiting ones first.
+ */
+function changesSheet(project: Project): Sheet {
+  const list = [...(project.changes ?? [])].sort((a, b) => a.num - b.num)
+  const rows = outline(project.tasks)
+  const names = (ids: string[] = []) => rows.filter((r) => ids.includes(r.task.id)).map((r) => `${r.num} ${r.task.name}`).join('\n')
+  const lineOf = new Map((project.budget ?? []).map((l) => [l.id, l]))
+  const head = ['ID', 'Title', 'Type', 'Description', 'Requested by', 'Raised', 'Cost impact', 'Schedule impact (working days)', 'Status', 'Decided', 'Decided by', 'Decision', 'Budget line', 'Affects']
+  const centered = new Set([0, 2, 5, 7, 8, 9])
+  return {
+    name: 'Change requests',
+    cols: [7, 32, 10, 44, 18, 12, 13, 14, 11, 12, 18, 40, 16, 32],
+    freeze: { rows: 1, cols: 2 },
+    autoFilter: `A1:${colName(head.length - 1)}${list.length + 1}`,
+    rows: [
+      head.map((h, i) => cell(h, centered.has(i) ? 'headCenter' : 'head')),
+      ...list.map((c) => [
+        cell(changeId(c), 'riskNum'),
+        cell(c.title, 'riskText'),
+        cell(kindName(c.kind), 'riskNum'),
+        cell(c.description, 'riskText'),
+        cell(c.requester, 'riskText'),
+        cell(excelDate(toDay(c.raised)), 'riskDate'),
+        cell(c.cost, c.cost > 0 ? 'moneyOver' : 'money'),
+        cell(c.days, 'daysSigned'),
+        cell(statusName(c.status), c.status === 'proposed' ? 'flagNear' : c.status === 'rejected' ? 'riskNum' : 'riskNum'),
+        c.decided ? cell(excelDate(toDay(c.decided)), 'riskDate') : cell('', 'riskNum'),
+        cell(c.decidedBy ?? '', 'riskText'),
+        cell(c.decision ?? '', 'riskText'),
+        cell(c.line && lineOf.get(c.line) ? refLabel(lineOf.get(c.line)!) : '', 'riskText'),
+        cell(names(c.tasks), 'riskText'),
+      ]),
+    ],
+  }
+}
+
+/** Earned value as of the export day: the totals, then each budget line, then each task. */
+function earnedValueSheet(project: Project, todayDay: number): Sheet | null {
+  const ev = earnedValue(project, todayDay)
+  if (!hasEarnedValue(ev)) return null
+  const idx = (i: number | null) => (i === null ? cell('', 'riskNum') : cell(i, i < 0.85 ? 'indexPoor' : 'index'))
+  const head = ['', 'Budget (BAC)', 'Planned (PV)', 'Earned (EV)', 'Spent (AC)', 'Cost variance', 'CPI', 'SPI', 'Forecast (EAC)', 'At completion (VAC)']
+  const figs = (f: EvFigures) => [
+    cell(f.bac, 'money'), cell(f.pv, 'money'), cell(f.ev, 'money'), cell(f.ac, 'money'), cell(f.cv, f.cv < 0 ? 'moneyOver' : 'money'),
+    idx(f.cpi), idx(f.spi), f.eac === null ? cell('', 'riskNum') : cell(f.eac, 'money'), f.vac === null ? cell('', 'riskNum') : cell(f.vac, f.vac < 0 ? 'moneyOver' : 'money'),
+  ]
+  return {
+    name: 'Earned value',
+    cols: [36, 14, 14, 14, 14, 14, 8, 8, 15, 18],
+    freeze: { rows: 3, cols: 1 },
+    rows: [
+      [cell(`Earned value as of ${formatDay(todayDay, { month: 'long', day: 'numeric', year: 'numeric' })}`, 'title')],
+      [cell('Budget spread over each line\'s tasks by baselined working days; PV earned evenly over each task; AC is spent, not committed.', 'subtitle')],
+      head.map((h, i) => cell(h, i ? 'headCenter' : 'head')),
+      [cell('Project', 'totalLabel'), ...figs(ev).map((c) => ({ ...c, s: c.s === S.money ? S.totalMoney : c.s === S.index ? S.totalIndex : c.s }))],
+      ...ev.lines.map((l) => [cell(`${refLabel(l.line)}${l.line.vendor.trim() ? ` · ${l.line.vendor.trim()}` : ''}`, 'riskText'), ...figs(l)]),
+      [],
+      ['Task', 'Budget share', 'Planned start', 'Planned finish', 'Planned by now', 'Planned (PV)', '% complete', 'Earned (EV)'].map((h, i) => cell(h, i ? 'headCenter' : 'head')),
+      ...ev.tasks.map((t) => [
+        cell(t.task.name, 'riskText'), cell(t.budget, 'money'),
+        cell(excelDate(t.start), 'riskDate'), cell(excelDate(t.end), 'riskDate'),
+        cell(t.planned, 'riskPct'), cell(t.pv, 'money'), cell(t.task.progress / 100, 'riskPct'), cell(t.ev, 'money'),
+      ]),
+    ],
+  }
+}
+
 /** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the RAID log and the tickets. */
 export function planWorkbook(project: Project, todayDay = today(), program?: AppState): Uint8Array {
   return buildXlsx({
@@ -380,6 +457,8 @@ export function planWorkbook(project: Project, todayDay = today(), program?: App
       ...(project.tickets.length ? [ticketsSheet(project)] : []),
       ...(project.stakeholders?.length ? [stakeholdersSheet(project)] : []),
       ...(project.budget?.length ? [budgetSheet(project)] : []),
+      ...[earnedValueSheet(project, todayDay)].filter((x): x is Sheet => !!x),
+      ...(project.changes?.length ? [changesSheet(project)] : []),
     ],
     styles: NAMES.map((n) => STYLES[n]),
   })

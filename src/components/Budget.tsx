@@ -9,6 +9,8 @@ import { BUDGET_KINDS } from '../lib/types'
 import type { AppState, BudgetLine, Project } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
+import { ProgramEarnedValue } from './EarnedValue'
+import { today } from '../lib/dates'
 
 export const kindName = (kind: BudgetLine['kind']) => (kind === 'io' ? 'IO' : 'PO')
 
@@ -366,7 +368,7 @@ interface ProgramBudgetProps {
  * The program's budget, rolled up two ways: by project, and by IO/PO number
  * across projects, so a PO that funds several projects shows as one line.
  */
-export function ProgramBudgetView({ state, onOpenProject }: ProgramBudgetProps) {
+export function ProgramBudgetView({ state, onOpenProject, asOf = today() }: ProgramBudgetProps & { asOf?: number }) {
   const b = useMemo(() => programBudget(state), [state])
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const toggle = (key: string) => setOpen((s) => {
@@ -484,6 +486,7 @@ export function ProgramBudgetView({ state, onOpenProject }: ProgramBudgetProps) 
           </table>
         </div>
       </section>
+      <ProgramEarnedValue state={state} asOf={asOf} onOpenProject={onOpenProject} />
     </div>
   )
 }

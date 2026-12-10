@@ -9,7 +9,9 @@ import { DueNote } from './RaidDate'
 import { BudgetBar, BudgetFlag } from './Budget'
 import { flaggedLines, flagText, money, projectBudget, refLabel, shareText } from '../lib/budget'
 import { showRaidType } from './RiskLog'
-import type { Project, Task, Ticket, View } from '../lib/types'
+import { ChangeCard } from './Changes'
+import { EarnedValueCard } from './EarnedValue'
+import type { ChangeRequest, Project, Task, Ticket, View } from '../lib/types'
 
 interface DashboardProps {
   project: Project
@@ -18,6 +20,10 @@ interface DashboardProps {
   onView: (view: View) => void
   /** Opens the board showing only past-due tickets. */
   onOverdueTickets: () => void
+  /** Opens a change request. */
+  onOpenChange?: (change: ChangeRequest) => void
+  /** Opens the Budget tab on earned value. */
+  onEarnedValue?: () => void
   /** The day to judge from; today unless a test fixes it. */
   asOf?: number
 }
@@ -28,7 +34,7 @@ const clip = (s: string) => (s.length > 70 ? `${s.slice(0, 68).trimEnd()}…` : 
 const name = (t: { name: string }) => t.name.trim() || 'Untitled task'
 
 /** One screen that says how the project is doing and what needs attention. */
-export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdueTickets, asOf = today() }: DashboardProps) {
+export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdueTickets, onOpenChange, onEarnedValue, asOf = today() }: DashboardProps) {
   const d = useMemo(() => dashboard(project, asOf), [project, asOf])
   const { health, tickets } = d
   // Opens the RAID log showing only decisions and dependencies.
@@ -326,6 +332,10 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
           <p className="note">No budget yet. Add the IO and PO numbers this project is funded from on the Budget tab.</p>
         )}
       </section>
+
+      {(budget.lines.length > 0 || onEarnedValue) && <EarnedValueCard project={project} asOf={asOf} onOpen={onEarnedValue ?? (() => onView('budget'))} />}
+
+      <ChangeCard project={project} asOf={asOf} onOpen={() => onView('changes')} onOpenChange={onOpenChange ?? (() => onView('changes'))} />
     </div>
   )
 }

@@ -20,6 +20,10 @@ import { DueNote } from './RaidDate'
 import { showRaidType } from './RiskLog'
 import { BudgetBar, BudgetFlag, ProgramBudgetView } from './Budget'
 import { flagText, isFlagged, money, programBudget, refLabel, shareText } from '../lib/budget'
+import { changeId, daysWaiting, impactText, programChanges } from '../lib/changes'
+import { hasEarnedValue, programEarnedValue, scheduleVerdict } from '../lib/earnedValue'
+import { ChangeStatusPill } from './Changes'
+import { IndexBadge } from './EarnedValue'
 
 interface ProgramViewProps {
   state: AppState
@@ -141,7 +145,7 @@ export function ProgramView({ state, dispatch, onOpenProject, onOpenTask, onRena
       ) : tab === 'timeline' ? (
         <ProgramTimeline state={state} zoom={zoom} critical={critical === 'on'} asOf={asOf} onOpenProject={onOpenProject} onOpenTask={onOpenTask} />
       ) : tab === 'budget' ? (
-        <ProgramBudgetView state={state} onOpenProject={(id) => onOpenProject(id, 'budget')} />
+        <ProgramBudgetView state={state} asOf={asOf} onOpenProject={(id) => onOpenProject(id, 'budget')} />
       ) : (
         <DependencyTable state={state} links={summary.links} day={day} onOpenTask={onOpenTask} />
       )}
@@ -164,6 +168,9 @@ interface DashProps {
 
 function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask, onDependencies, onBudget }: DashProps) {
   const budget = useMemo(() => programBudget(state), [state])
+  const changes = useMemo(() => programChanges(state), [state])
+  const ev = useMemo(() => programEarnedValue(state, asOf), [state, asOf])
+  const evProjects = ev.byProject.filter((x) => hasEarnedValue(x.ev))
   const budgetOf = new Map(budget.byProject.map((x) => [x.project.id, x.totals]))
   const overBudget = budget.byRef.filter((g) => isFlagged(g.totals.state))
   const attention = summary.links.filter((l) => l.state === 'late' || l.state === 'slipping' || l.state === 'no-slack')
@@ -384,6 +391,63 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
             ) : <p className="note">Every IO and PO number is within budget.</p>}
           </>
         ) : <p className="note">No budgets yet. Add IO and PO lines on each project's Budget tab.</p>}
+      </section>
+
+      <section className="dash-card" aria-labelledby="pg-ev">
+        <header>
+          <h2 id="pg-ev">Earned value</h2>
+          <button className="btn ghost small" onClick={onBudget}>Open budget</button>
+        </header>
+        {evProjects.length ? (
+          <>
+            <div className="ev-card-indices">
+              <span title="Cost performance index across the program">CPI <IndexBadge value={ev.cpi} state={ev.cost} /></span>
+              <span title="Schedule performance index across the program">SPI <IndexBadge value={ev.spi} state={ev.schedule} /></span>
+            </div>
+            <ul className="dash-list">
+              {evProjects.map(({ project, ev: pe }) => (
+                <li key={project.id}>
+                  <button className="dash-row" onClick={() => onOpenProject(project.id, 'budget')}>
+                    <span className="what">
+                      <span className="nm"><span className="k mono">{project.key}</span> {projectName(project)}</span>
+                      <small>{scheduleVerdict(pe).split(':')[0]}{pe.vac !== null && pe.vac < 0 ? `, forecast ${money(-pe.vac)} over` : ''}</small>
+                    </span>
+                    <span className="when ev-pair"><IndexBadge value={pe.cpi} state={pe.cost} /><IndexBadge value={pe.spi} state={pe.schedule} /></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : <p className="note">Link budget lines to plan tasks in each project to see cost and schedule performance.</p>}
+      </section>
+
+      <section className="dash-card" aria-labelledby="pg-changes">
+        <header>
+          <h2 id="pg-changes">Change requests{changes.waiting.length > 0 && <span className="n">{changes.waiting.length}</span>}</h2>
+        </header>
+        {changes.byProject.some((x) => x.project.changes?.length) ? (
+          <>
+            <div className="dash-budget-head">
+              <span>Approved: <b>{changes.totals.approved.count}</b>{changes.totals.approved.count ? ` (${impactText(changes.totals.approved)})` : ''}</span>
+              <span>Waiting: <b>{changes.totals.proposed.count}</b>{changes.totals.proposed.count ? ` (${impactText(changes.totals.proposed)})` : ''}</span>
+            </div>
+            {changes.waiting.length ? (
+              <ul className="dash-list">
+                {changes.waiting.slice(0, 5).map(({ project, change: c }) => (
+                  <li key={`${project.id}-${c.id}`}>
+                    <button className="dash-row" onClick={() => onOpenProject(project.id, 'changes')}>
+                      <span className="what">
+                        <span className="nm"><span className="k mono">{project.key}</span> {changeId(c)} {c.title.trim() || 'Untitled change'}</span>
+                        <small>{impactText(c)}{c.requester.trim() ? ` · ${c.requester.trim()}` : ''}</small>
+                      </span>
+                      <span className="when"><ChangeStatusPill status={c.status} /><small>waiting {plural(daysWaiting(c, asOf), 'day')}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="note">Nothing waiting for a decision.</p>}
+          </>
+        ) : <p className="note">No change requests yet. Log them on each project's Changes tab.</p>}
       </section>
     </div>
   )
@@ -632,13 +696,16 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
   const [details, setDetails] = useState(false)
   const [withBudget, setWithBudget] = useState(true)
   const hasBudget = state.projects.some((p) => p.budget?.length)
+  const [withEv, setWithEv] = useState(true)
+  const [withChanges, setWithChanges] = useState(true)
+  const hasChanges = state.projects.some((p) => p.changes?.length)
   const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: false, issue: true, decision: true, dependency: true })
   const openOf = (kind: RiskKind) => state.projects.reduce((n, p) => n + p.risks.filter((r) => r.kind === kind && !r.closed).length, 0)
   const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>
   const output = useRef<HTMLTextAreaElement>(null)
   const generated = useMemo(
-    () => programReport(state, { asOf: asOfDay, health, summary, raid: raidShown, projectReports: details, tickets: details, budget: withBudget && hasBudget }),
-    [state, asOfDay, health, summary, raid, details, withBudget, hasBudget], // raidShown follows from raid and state
+    () => programReport(state, { asOf: asOfDay, health, summary, raid: raidShown, projectReports: details, tickets: details, budget: withBudget && hasBudget, earnedValue: withEv && hasBudget, changes: withChanges && hasChanges }),
+    [state, asOfDay, health, summary, raid, details, withBudget, hasBudget, withEv, withChanges, hasChanges], // raidShown follows from raid and state
   )
   const [text, setText] = useState(generated)
   useEffect(() => setText(generated), [generated])
@@ -681,6 +748,12 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
           </label>
           <label className="report-check" title={hasBudget ? 'Budget by project, and IO/PO numbers that are over or close' : 'No project has budget lines yet'}>
             <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
+          </label>
+          <label className="report-check" title={hasBudget ? 'CPI, SPI and the forecast, for the program and each project' : 'No project has budget lines yet'}>
+            <input type="checkbox" checked={withEv && hasBudget} disabled={!hasBudget} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
+          </label>
+          <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No project has change requests yet'}>
+            <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
           </label>
         </fieldset>
         <fieldset className="field">
