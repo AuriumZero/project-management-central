@@ -30,7 +30,10 @@ describe('importing from Excel', () => {
       }))
     }
     expect(shape(result.tasks)).toEqual(shape(project.tasks))
-    expect(result.risks.map(({ id: _id, ...r }) => r)).toEqual(project.risks.map(({ id: _id, ...r }) => r))
+    // A dependency's waiting task is matched up with the imported copy of the task.
+    const taskName = (tasks: typeof project.tasks, id?: string) => tasks.find((t) => t.id === id)?.name
+    expect(result.risks.map(({ id: _id, task, ...r }) => ({ ...r, task: taskName(result.tasks, task) })))
+      .toEqual(project.risks.map(({ id: _id, task, ...r }) => ({ ...r, task: taskName(project.tasks, task) })))
   })
 
   it('reads a task Status column, and keeps On hold through an export', async () => {
@@ -106,6 +109,30 @@ describe('importing from Excel', () => {
       ['Planning', 0, '', ''],
       ['Book venue', 1, 'Ana', 'Call first, then email'],
       ['Send invites', 1, 'Ben', ''],
+    ])
+  })
+
+  it("reads each RAID item's key date and a dependency's waiting task", () => {
+    const csv = [
+      'ID,Task,Start,Finish',
+      '1,Order desks,10/5/2026,10/9/2026',
+      '2,Move in,10/12/2026,10/12/2026',
+    ].join('\n')
+    const raid = [
+      'Item,Type,Impact,Decide by,Waiting task',
+      'Pick a mover,Decision,High,10/2/2026,',
+      'Keys from landlord,Dependency,High,,Move in',
+      'Desk catalogue,Dependency,Low,10/5/2026,1',
+      'Lift booking,Dependency,Low,10/7/2026,Order desks',
+    ].join('\n')
+    const result = readPlan([...readCsv(csv, 'Plan'), ...readCsv(raid, 'RAID')], 'weekdays', todayDay)
+    const byName = (id?: string) => result.tasks.find((t) => t.id === id)?.name
+    expect(result.risks.map((r) => [r.name, r.due, byName(r.task)])).toEqual([
+      ['Pick a mover', '2026-10-02', undefined],
+      ['Keys from landlord', undefined, 'Move in'],
+      // A date that is just the waiting task's start (as exported) follows the task.
+      ['Desk catalogue', undefined, 'Order desks'],
+      ['Lift booking', '2026-10-07', 'Order desks'],
     ])
   })
 

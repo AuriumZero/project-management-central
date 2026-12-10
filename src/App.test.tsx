@@ -53,6 +53,31 @@ describe('App', () => {
     expect(screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((i) => (i as HTMLInputElement).value)).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
   })
 
+  it('gives RAID items a key date with a countdown, sorts by it, and shows what is coming up', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedState()} />)
+    const coming = screen.getByRole('region', { name: /^Coming up in the RAID log/ })
+    expect(within(coming).getByRole('button', { name: /Product data from the old CMS exports cleanly.*Check by .*1 day overdue/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: /^Decisions & dependencies/ })).getByRole('button', { name: /Big-bang launch.*Decide by .*in 6 days/ })).toBeInTheDocument()
+    await user.click(within(coming).getByRole('button', { name: 'Open by date' }))
+    const names = () => screen.getAllByLabelText(/^Item (Dep|[RAID])\d+$/).map((i) => (i as HTMLInputElement).value)
+    // Soonest first: the overdue assumption, then the decision.
+    expect(screen.getByLabelText('Sort by')).toHaveValue('due')
+    expect(names().slice(0, 2)).toEqual(['Product data from the old CMS exports cleanly', 'Big-bang launch or staged migration'])
+    expect(screen.getByText('1 day overdue')).toBeInTheDocument()
+    // The dependency follows the start of the task waiting on it.
+    expect(screen.getByLabelText('Task waiting on New hosting account from IT')).toHaveDisplayValue('For QA & fixes')
+    expect(screen.getByText(/^Needed by /).closest('td')).toHaveTextContent(/in \d+ days/)
+    // Giving the decision a later date moves it, and records the change.
+    const decide = screen.getByLabelText('Decide by date for Big-bang launch or staged migration')
+    fireEvent.blur(decide, { target: { value: fromDay(today() + 40) } })
+    expect(loadState()!.projects[0].risks.find((r) => r.kind === 'decision')!.due).toBe(fromDay(today() + 40))
+    expect(names().at(-1)).toBe('Big-bang launch or staged migration')
+    // The Key date heading sorts too, undated items last.
+    await user.click(screen.getByRole('button', { name: /^Key date/ }))
+    expect(names()[0]).toBe('Product data from the old CMS exports cleanly')
+  })
+
   it('switches between light and dark, and remembers the choice', async () => {
     const user = renderApp()
     const theme = screen.getByRole('group', { name: 'Theme' })
@@ -208,11 +233,11 @@ describe('App', () => {
     expect(names().slice(-2)).toEqual(['Big-bang launch or staged migration', 'New hosting account from IT'])
     await user.click(screen.getByRole('button', { name: /^ID/ }))
     await user.click(screen.getByRole('button', { name: '+ Item' }))
-    await user.paste('Supplier goes bust\tRisk\tHigh\t10%\nPrinter broke\tIssue\tlow\t100%\tReplaced it')
+    await user.paste('Supplier goes bust\tRisk\tHigh\t10%\nPrinter broke\tIssue\tlow\t100%\t2026-03-04\tReplaced it')
     const risks = loadState()!.projects[0].risks
     expect(risks.slice(-2)).toMatchObject([
       { name: 'Supplier goes bust', kind: 'risk', impact: 'high', likelihood: 10 },
-      { name: 'Printer broke', kind: 'issue', impact: 'low', likelihood: 100, notes: 'Replaced it' },
+      { name: 'Printer broke', kind: 'issue', impact: 'low', likelihood: 100, due: '2026-03-04', notes: 'Replaced it' },
     ])
   })
 
@@ -724,7 +749,7 @@ describe('Status report', () => {
     expect(text.value).toContain('\nASSUMPTIONS\n')
     await user.click(within(dialog).getByLabelText('Decisions needed'))
     expect(text.value).not.toContain('DECISIONS NEEDED')
-    expect(text.value).toContain('\nDEPENDENCIES\n• New hosting account from IT (high impact)')
+    expect(text.value).toContain('\nDEPENDENCIES\n• New hosting account from IT (high impact, needed by Jan 5, 2027 for QA & fixes, in 26 days)')
     await user.click(within(dialog).getByLabelText('Dependencies'))
     expect(text.value).not.toContain('DEPENDENCIES')
 

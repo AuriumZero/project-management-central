@@ -1,12 +1,13 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, Dispatch, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, toDay, today } from '../lib/dates'
-import { parseClipboard, parsePercent } from '../lib/paste'
+import { parseClipboard, parseDateText, parsePercent } from '../lib/paste'
+import { countdown, DATE_HINT, DATE_LABEL, dateText, raidDate, raidTiming, waitingTask } from '../lib/raidDates'
 import { describeChange, kindLabel, kindRank, orderRisks, RAID_GROUPS, raidGroup, raidIds, RISK_ORDERS, usesLikelihood } from '../lib/riskHistory'
 import type { RaidGroup, RiskOrder } from '../lib/riskHistory'
 import { makeId } from '../lib/storage'
 import { IMPACTS, RISK_KINDS } from '../lib/types'
-import type { Impact, Project, Risk, RiskKind } from '../lib/types'
+import type { Impact, Project, Risk, RiskKind, Task } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { clampColumn, ColumnResizer, fitColumn, useColumnWidths } from './ColumnResizer'
 import { Field, Modal } from './Modal'
@@ -23,7 +24,7 @@ interface RiskLogProps {
   ref?: Ref<RiskLogHandle>
 }
 
-type SortKey = 'num' | 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'
+type SortKey = 'num' | 'name' | 'kind' | 'impact' | 'likelihood' | 'due' | 'notes'
 interface Sort { key: SortKey; dir: 1 | -1 }
 
 const COLUMNS: { key: SortKey; cls: string; label: string; title?: string }[] = [
@@ -32,15 +33,16 @@ const COLUMNS: { key: SortKey; cls: string; label: string; title?: string }[] = 
   { key: 'kind', cls: 'r-kind', label: 'Type' },
   { key: 'impact', cls: 'r-impact', label: 'Impact' },
   { key: 'likelihood', cls: 'r-likely', label: 'Likelihood', title: "How likely a risk is to happen, or an assumption to prove wrong. An issue already has, so it's 100%. Decisions and dependencies don't have one." },
+  { key: 'due', cls: 'r-due', label: 'Key date', title: 'The date that matters for each type: watch from (risk), check by (assumption), resolve by (issue), decide by (decision), needed by (dependency). Open items show a countdown, and a flag once a deadline has passed.' },
   { key: 'notes', cls: 'r-notes', label: 'Notes' },
 ]
 /** Starting widths in pixels. Notes also takes up any spare room so the table fills its box. */
-const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 120, 'r-impact': 96, 'r-likely': 104, 'r-notes': 240, 'r-actions': 92 }
-const RESIZABLE = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
+const DEFAULT_WIDTHS: Record<string, number> = { 'r-id': 52, 'r-name': 360, 'r-kind': 120, 'r-impact': 96, 'r-likely': 104, 'r-due': 168, 'r-notes': 240, 'r-actions': 92 }
+const RESIZABLE = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-due', 'r-notes']
 const COLUMNS_KEY = 'pmc.ui.riskColumns'
 
 /** Columns a paste fills, left to right. */
-const PASTE_COLUMNS = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-notes']
+const PASTE_COLUMNS = ['r-name', 'r-kind', 'r-impact', 'r-likely', 'r-due', 'r-notes']
 
 const newRisk = (kind: RiskKind = 'risk'): Risk => ({
   id: makeId(), name: `New ${kindLabel(kind).toLowerCase()}`, kind, impact: 'medium', likelihood: kind === 'issue' ? 100 : 50, notes: '', logged: fromDay(today()),
@@ -67,12 +69,15 @@ function remember(key: string, value: string) {
  * Makes the RAID log open on one type, e.g. when the dashboard links to
  * decisions. Decisions and dependencies share the D.
  */
-export const showRaidType = (kind: RiskKind | 'all') => remember(TYPE_KEY, kind === 'all' ? kind : raidGroup(kind))
+export const showRaidType = (kind: RiskKind | 'all', order?: RiskOrder) => {
+  remember(TYPE_KEY, kind === 'all' ? kind : raidGroup(kind))
+  if (order) { remember(ORDER_KEY, order); remember(SHOW_KEY, 'open') }
+}
 
 const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 
-/** Rows in the chosen order; ties keep the order they were logged in. */
-export function sortRisks(risks: Risk[], sort: Sort | null): Risk[] {
+/** Rows in the chosen order; ties keep the order they were logged in. `tasks` dates linked dependencies. */
+export function sortRisks(risks: Risk[], sort: Sort | null, tasks: readonly Task[] = []): Risk[] {
   if (!sort) return risks
   const rank: Record<SortKey, (r: Risk) => number | string> = {
     num: (r) => risks.indexOf(r),
@@ -80,11 +85,13 @@ export function sortRisks(risks: Risk[], sort: Sort | null): Risk[] {
     kind: (r) => kindRank(r.kind),
     impact: (r) => IMPACTS.findIndex(([i]) => i === r.impact),
     likelihood: (r) => r.likelihood,
+    due: (r) => raidDate(r, tasks)?.day ?? 0,
     notes: (r) => r.notes.toLowerCase(),
   }
   const key = rank[sort.key]
-  // Decisions and dependencies have no likelihood, so they go last whichever way it is sorted.
-  const blank = (r: Risk) => sort.key === 'likelihood' && !usesLikelihood(r.kind)
+  // Decisions and dependencies have no likelihood, and undated entries no date,
+  // so they go last whichever way it is sorted.
+  const blank = (r: Risk) => (sort.key === 'likelihood' && !usesLikelihood(r.kind)) || (sort.key === 'due' && !raidDate(r, tasks))
   return [...risks].sort((a, b) => {
     if (blank(a) !== blank(b)) return blank(a) ? 1 : -1
     const x = key(a)
@@ -110,6 +117,10 @@ function pastedValue(column: string, text: string): Partial<Omit<Risk, 'id'>> | 
     case 'r-likely': {
       const n = parsePercent(t)
       return n === null ? null : { likelihood: n }
+    }
+    case 'r-due': {
+      const due = parseDateText(t)
+      return due ? { due } : null
     }
     case 'r-notes': return { notes: text }
     default: return null
@@ -137,7 +148,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const typeCount = (k: RaidGroup) => risks.filter((r) => raidGroup(r.kind) === k && byStatus(r)).length
   const adding = typeFilter === 'all' ? 'risk' : typeFilter
   const what = typeFilter === 'all' ? 'items' : PLURAL[typeFilter].toLowerCase()
-  const rows = sort ? sortRisks(shown, sort) : orderRisks(shown, order)
+  const rows = sort ? sortRisks(shown, sort, project.tasks) : orderRisks(shown, order, project.tasks)
   // Rows move by drag or arrow keys only in your own order.
   const reordered = Boolean(sort) || order !== 'own'
   const numById = raidIds(risks)
@@ -364,6 +375,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
               key={risk.id}
               risk={risk}
               num={numById.get(risk.id)!}
+              tasks={project.tasks}
               dispatch={dispatch}
               toast={toast}
               sorted={reordered}
@@ -375,7 +387,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
             />
           ))}
           {rows.length === 0 && (
-            <tr><td colSpan={7} className="risk-empty">
+            <tr><td colSpan={8} className="risk-empty">
               {show === 'open' ? `No open ${what}. ${closedCount} closed.` : show === 'closed' ? `No closed ${what}.` : `No ${what} logged.`}
             </td></tr>
           )}
@@ -471,6 +483,7 @@ function RiskHistoryDialog({ risk, num, onDone, onReopen }: { risk: Risk; num: s
 interface RiskRowProps {
   risk: Risk
   num: string
+  tasks: Task[]
   dispatch: Dispatch<Action>
   toast: (message: string) => void
   sorted: boolean
@@ -484,7 +497,7 @@ interface RiskRowProps {
 const article = (kind: RiskKind) => (kind === 'assumption' || kind === 'issue' ? 'An' : 'A')
 const PLURAL_KIND: Record<RiskKind, string> = { risk: 'Risks', assumption: 'Assumptions', issue: 'Issues', decision: 'Decisions', dependency: 'Dependencies' }
 
-function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripKey, onClose, onHistory }: RiskRowProps) {
+function RiskRow({ risk, num, tasks, dispatch, toast, sorted, dragging, onGrab, onGripKey, onClose, onHistory }: RiskRowProps) {
   const [armed, setArmed] = useState(false)
   useEffect(() => {
     if (!armed) return
@@ -546,6 +559,9 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
           </span>
         ) : <span className="na" title={`${PLURAL_KIND[risk.kind]} don't have a likelihood`}>—</span>}
       </td>
+      <td className="r-due">
+        <DueCell risk={risk} name={name} tasks={tasks} onChange={update} />
+      </td>
       <td className="r-notes">
         <NotesCell value={risk.notes} label={`Notes for ${name}`} onCommit={(v) => update({ notes: v })} />
       </td>
@@ -564,17 +580,62 @@ function RiskRow({ risk, num, dispatch, toast, sorted, dragging, onGrab, onGripK
   )
 }
 
+/**
+ * The key date: a date field labelled for the type (decide by, needed by…),
+ * the countdown or overdue flag under it, and for a dependency the task that
+ * waits on it.
+ */
+function DueCell({ risk, name, tasks, onChange }: { risk: Risk; name: string; tasks: Task[]; onChange: (patch: Partial<Omit<Risk, 'id'>>) => void }) {
+  const timing = raidTiming(risk, today(), tasks)
+  const date = raidDate(risk, tasks)
+  const linked = waitingTask(risk, tasks)
+  const label = DATE_LABEL[risk.kind]
+  return (
+    <div className="due-cell">
+      <TextCell
+        type="date"
+        value={risk.due ?? ''}
+        label={`${label} date for ${name}`}
+        title={DATE_HINT[risk.kind]}
+        className={`due-input${!risk.due && date ? ' follows' : ''}`}
+        onCommit={(v) => onChange({ due: v || undefined })}
+      />
+      <span className={`due-flag${timing ? ` ${timing.state}` : ''}`} title={DATE_HINT[risk.kind]}>
+        {date
+          ? <>{dateText(risk.kind, date.day, new Date().getFullYear())}{timing && <b>{countdown(timing, risk.kind)}</b>}</>
+          : <>{label}: no date</>}
+      </span>
+      {risk.kind === 'dependency' && (
+        <select
+          className="cell due-task"
+          value={linked?.id ?? ''}
+          aria-label={`Task waiting on ${name}`}
+          title={risk.due ? 'The task that waits on it. Clear the date to follow its start.' : "The task that waits on it. With no date of its own, it's needed by the task's start."}
+          onChange={(e) => onChange({ task: e.target.value || undefined })}
+        >
+          <option value="">For no task</option>
+          {tasks.map((t) => <option key={t.id} value={t.id}>For {t.name.trim() || 'Untitled task'}</option>)}
+        </select>
+      )}
+    </div>
+  )
+}
+
 /** A text field that saves when you leave it, and reverts on Escape. */
-function TextCell({ value, label, onCommit, className = '', inputMode }: {
+function TextCell({ value, label, onCommit, className = '', inputMode, type, title }: {
   value: string
   label: string
   onCommit: (value: string) => void
   className?: string
   inputMode?: 'numeric'
+  type?: 'date'
+  title?: string
 }) {
   return (
     <input
       key={value}
+      type={type}
+      title={title}
       className={`cell ${className}`}
       defaultValue={value}
       aria-label={label}
