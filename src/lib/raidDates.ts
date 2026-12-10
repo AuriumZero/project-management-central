@@ -127,3 +127,52 @@ export function reportDate(r: Risk, asOf: number, tasks: readonly Task[] = []): 
   const text = dateText(r.kind, t.day, year)
   return `${text[0].toLowerCase()}${text.slice(1)}${task ? ` for ${task.name.trim() || 'Untitled task'}` : ''}, ${t.state === 'overdue' ? when.toUpperCase() : when}`
 }
+
+const IMPACT_WEIGHT = { low: 1, medium: 2, high: 3 } as const
+const KIND_ORDER: readonly RiskKind[] = ['risk', 'assumption', 'issue', 'decision', 'dependency']
+
+/**
+ * How bad it would be: impact × likelihood. Decisions and dependencies have
+ * no likelihood, so they count as certain.
+ */
+export const severity = (r: Risk) =>
+  IMPACT_WEIGHT[r.impact] * (r.kind === 'decision' || r.kind === 'dependency' ? 100 : r.likelihood)
+
+/**
+ * How pressing an open entry is: 0 a deadline that has passed, 1 a date within
+ * `soon` days or a risk whose window is open, 2 a later date or none.
+ */
+export function urgencyTier(r: Risk, asOf: number, tasks: readonly Task[] = [], soon = SOON_DAYS): 0 | 1 | 2 {
+  const t = raidTiming(r, asOf, tasks, soon)
+  if (!t) return 2
+  return t.state === 'overdue' ? 0 : t.state === 'later' ? 2 : 1
+}
+
+/** An entry with the plan its dates are read against, so entries from several projects can be ranked together. */
+export interface Placed { r: Risk; tasks: readonly Task[] }
+
+/**
+ * Orders by what matters soonest: overdue first, then due soon (each soonest
+ * date first, the more severe first on the same day), then the rest by
+ * severity, sooner dates first on a tie. Then RAID order (decisions before
+ * dependencies), and ties after that keep the order given.
+ */
+export function compareUrgency(asOf: number, soon = SOON_DAYS) {
+  return (a: Placed, b: Placed): number => {
+    const ta = urgencyTier(a.r, asOf, a.tasks, soon)
+    const tb = urgencyTier(b.r, asOf, b.tasks, soon)
+    if (ta !== tb) return ta - tb
+    const da = raidDate(a.r, a.tasks)?.day ?? Infinity
+    const db = raidDate(b.r, b.tasks)?.day ?? Infinity
+    const byDay = da === db ? 0 : da < db ? -1 : 1
+    const bySeverity = severity(b.r) - severity(a.r)
+    const byKind = KIND_ORDER.indexOf(a.r.kind) - KIND_ORDER.indexOf(b.r.kind)
+    return (ta < 2 ? byDay || bySeverity : bySeverity || byDay) || byKind
+  }
+}
+
+/** Entries of one project ranked by `compareUrgency`. */
+export function byUrgency(risks: Risk[], asOf: number, tasks: readonly Task[] = [], soon = SOON_DAYS): Risk[] {
+  const cmp = compareUrgency(asOf, soon)
+  return risks.map((r, i) => ({ r, tasks, i })).sort((a, b) => cmp(a, b) || a.i - b.i).map((x) => x.r)
+}

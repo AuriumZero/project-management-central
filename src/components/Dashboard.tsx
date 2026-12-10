@@ -221,7 +221,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
                 <button className="dash-row" onClick={() => onView('risks')}>
                   <span className="what">
                     <span className="nm">{r.name.trim() || 'Untitled'}</span>
-                    <small>{r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`}</small>
+                    <small>{r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`}{raidTiming(r, asOf, project.tasks) && <> · <DueNote risk={r} tasks={project.tasks} asOf={asOf} /></>}</small>
                   </span>
                   <span className={`pill ${r.impact === 'medium' ? 'medium' : r.impact === 'high' ? 'urgent' : 'low'}`}>{cap(r.impact)} impact</span>
                 </button>
