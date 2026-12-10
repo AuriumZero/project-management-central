@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { BudgetLineDialog, BudgetView } from './components/Budget'
+import { ChangeDialog, ChangeLog } from './components/Changes'
 import { Dashboard } from './components/Dashboard'
+import { EarnedValuePanel } from './components/EarnedValue'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
 import { ProgramDialog, ProgramReportDialog, ProgramView } from './components/ProgramView'
@@ -15,7 +17,7 @@ import { TicketBoard } from './components/TicketBoard'
 import { isFiltered, NO_FILTERS } from './components/TicketBoard'
 import type { DueFilter, TicketFilters } from './components/TicketBoard'
 import type { WorkWeek } from './lib/calendar'
-import { formatDay } from './lib/dates'
+import { formatDay, today } from './lib/dates'
 import { projectStats } from './lib/schedule'
 import { hasProgram, programName, programOpen } from './lib/program'
 import { applyTheme, loadTheme, saveTheme, shownTheme, THEMES } from './lib/theme'
@@ -23,7 +25,7 @@ import type { Theme } from './lib/theme'
 import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
-import type { AppState, BudgetLine, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
+import type { AppState, BudgetLine, ChangeRequest, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -35,6 +37,7 @@ type Dialog =
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
   | { kind: 'stakeholder'; stakeholder?: Stakeholder }
   | { kind: 'budget'; line?: BudgetLine }
+  | { kind: 'change'; change?: ChangeRequest }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'report' }
@@ -44,8 +47,8 @@ type Dialog =
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
-/** Tab order, for the 1–6 shortcuts. */
-const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget']
+/** Tab order, for the 1–7 shortcuts. */
+const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes']
 /** Program tab order, for 1–4 while the program shows. */
 const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget']
 
@@ -59,7 +62,7 @@ const isOfflineCopy = typeof location !== 'undefined' && location.protocol === '
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /** Whether the project has anything to export. */
-const hasContent = (p: Project) => p.tasks.length > 0 || p.risks.length > 0 || !!p.stakeholders?.length || !!p.budget?.length
+const hasContent = (p: Project) => p.tasks.length > 0 || p.risks.length > 0 || !!p.stakeholders?.length || !!p.budget?.length || !!p.changes?.length
 
 const holidayCount = (p: Project) => (p.usHolidays ? 1 : 0) + (p.customHolidays?.length ?? 0)
 /** e.g. ` · US + 2` on the toolbar button, empty when no holidays are on. */
@@ -118,6 +121,8 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   const [critical, setCritical] = usePref('pmc.ui.critical', false)
   const [showBaseline, setShowBaseline] = usePref('pmc.ui.baseline', true)
   const [flags, setFlags] = usePref('pmc.ui.flags', true)
+  // Which part of the Budget tab shows: the IO/PO lines or earned value.
+  const [earned, setEarned] = usePref('pmc.ui.earnedValue', false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
@@ -204,7 +209,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       return
     }
     if (!project) return
-    const view = /^[1-6]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
+    const view = /^[1-7]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
     if (view) return act(() => dispatch({ type: 'setView', view }))
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
     if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
@@ -214,6 +219,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       else if (project.view === 'risks') act(() => risks.current?.addRisk())
       else if (project.view === 'stakeholders') act(() => setDialog({ kind: 'stakeholder' }))
       else if (project.view === 'budget') act(() => setDialog({ kind: 'budget' }))
+      else if (project.view === 'changes') act(() => setDialog({ kind: 'change' }))
     }
   }
   useEffect(() => {
@@ -365,6 +371,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>RAID log</button>
                 <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
                 <button role="tab" aria-selected={project.view === 'budget'} onClick={() => dispatch({ type: 'setView', view: 'budget' })}>Budget</button>
+                <button role="tab" aria-selected={project.view === 'changes'} onClick={() => dispatch({ type: 'setView', view: 'changes' })}>Changes</button>
               </div>
               <div className="tools">
                 {project.view === 'dashboard' ? null : project.view === 'board' ? (
@@ -372,8 +379,21 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
                   </>
+                ) : project.view === 'changes' ? (
+                  <>
+                    <div className="seg" role="group" aria-label="History">
+                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
+                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
+                    </div>
+                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, RAID log, budget and change requests as an Excel file">Export to Excel</button>
+                    <button className="btn primary" onClick={() => setDialog({ kind: 'change' })}>+ Change request</button>
+                  </>
                 ) : project.view === 'budget' ? (
                   <>
+                    <div className="seg" role="group" aria-label="Budget view">
+                      <button aria-pressed={!earned} onClick={() => setEarned(() => false)} title="IO and PO lines with approved, committed and spent amounts">Lines</button>
+                      <button aria-pressed={earned} onClick={() => setEarned(() => true)} title="Cost and schedule performance from the budget, the baseline and % complete">Earned value</button>
+                    </div>
                     <div className="seg" role="group" aria-label="History">
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -462,8 +482,10 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
                 project={project}
                 onOpenTask={(task) => setDialog({ kind: 'task', task })}
                 onOpenTicket={(ticket) => setDialog({ kind: 'ticket', ticket })}
-                onView={(view) => dispatch({ type: 'setView', view })}
+                onView={(view) => { if (view === 'budget') setEarned(() => false); dispatch({ type: 'setView', view }) }}
                 onOverdueTickets={() => { setFilters({ ...NO_FILTERS, due: 'overdue' }); dispatch({ type: 'setView', view: 'board' }) }}
+                onOpenChange={(change) => setDialog({ kind: 'change', change })}
+                onEarnedValue={() => { setEarned(() => true); dispatch({ type: 'setView', view: 'budget' }) }}
               />
             ) : project.view === 'board' ? (
               <>
@@ -529,7 +551,11 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
               />
               </>
             ) : project.view === 'budget' ? (
-              <BudgetView project={project} program={state} onEdit={(line) => setDialog({ kind: 'budget', line })} />
+              earned
+                ? <EarnedValuePanel project={project} asOf={today()} onLines={() => setEarned(() => false)} />
+                : <BudgetView project={project} program={state} onEdit={(line) => setDialog({ kind: 'budget', line })} />
+            ) : project.view === 'changes' ? (
+              <ChangeLog project={project} onEdit={(change) => setDialog({ kind: 'change', change })} />
             ) : project.view === 'stakeholders' ? (
               <StakeholderRegister project={project} onEdit={(stakeholder) => setDialog({ kind: 'stakeholder', stakeholder })} />
             ) : project.view === 'risks' ? (
@@ -562,6 +588,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}
+      {dialog?.kind === 'change' && project && <ChangeDialog {...dialogProps} project={project} change={dialog.change} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       <ChooseDataDialog file={dataFile} />
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}

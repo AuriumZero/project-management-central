@@ -3,10 +3,11 @@ import { addWorkdays, calendarOf } from './calendar'
 import type { CustomHoliday } from './calendar'
 import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
-import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
+import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
-import type { AppState, Baseline, BudgetLine, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import { keepChangeLinks } from './changes'
+import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -79,10 +80,42 @@ export function seedState(todayDay = today()): AppState {
   const line = (ref: string, kind: BudgetLine['kind'], vendor: string, approved: number, committed: number, spent: number, tasks: string[], notes = ''): BudgetLine =>
     ({ id: makeId(), ref, kind, vendor, approved, committed, spent, tasks: tasks.map((k) => id[k]), ...(notes ? { notes } : {}) })
   const budget: BudgetLine[] = [
-    line('IO-7731', 'io', 'Internal content team time', 25000, 0, 11200, ['content'], 'Charged monthly from timesheets.'),
-    line('PO-40218', 'po', 'Northwind Design Studio', 18000, 7000, 9500, ['design'], 'Wireframes and visual design. Final invoice due after the design review.'),
+    line('IO-7731', 'io', 'Internal team time: discovery and content', 25000, 0, 11200, ['discovery', 'content'], 'Charged monthly from timesheets.'),
+    line('PO-40218', 'po', 'Northwind Design Studio', 18000, 8500, 8000, ['design'], 'Wireframes and visual design. Final invoice due after the design review.'),
     line('PO-40237', 'po', 'Contoso Cloud hosting (year one)', 6000, 4800, 0, ['qa', 'launch']),
-    line('PO-40251', 'po', 'Fabrikam QA contractors', 12000, 9000, 4200, ['qa'], 'Extra week of testing added after the design slip. Change request raised.'),
+    line('PO-40251', 'po', 'Fabrikam QA contractors', 12000, 10800, 2400, ['qa'], 'Extra week of testing added after the design slip (CR1, approved).'),
+  ]
+  // Change requests: one approved (it raised the QA PO from $9,000 to
+  // $12,000), one rejected, and two waiting for a decision.
+  const qaPo = budget[3]
+  const changes: ChangeRequest[] = [
+    {
+      id: makeId(), num: 1, title: 'Extra week of QA after the design slip', kind: 'schedule',
+      description: 'Design ran two days long, so QA starts later and needs an extra week of contractor time to cover the full regression pass.',
+      requester: 'Sam', raised: D(-9), cost: 3000, days: 2, status: 'approved', decided: D(-6), decidedBy: 'Morgan Reyes',
+      decision: 'Approved. Launch quality matters more than two days.', tasks: [id.qa], line: qaPo.id,
+      applied: { budget: { line: qaPo.id, ref: qaPo.ref, amount: 3000 } },
+      history: [{ on: D(-9), field: 'raised' }, { on: D(-6), field: 'status', from: 'Proposed', to: 'Approved', by: 'Morgan Reyes' }],
+    },
+    {
+      id: makeId(), num: 2, title: 'Redesign the blog templates too', kind: 'scope',
+      description: 'Bring the blog onto the new design at launch instead of leaving it on the old templates.',
+      requester: 'Casey Okafor', raised: D(-11), cost: 5500, days: 6, status: 'rejected', decided: D(-7), decidedBy: 'Morgan Reyes',
+      decision: 'Not for launch. Revisit as a follow-up once the main site is live.', tasks: [id.visual, id.frontend],
+      history: [{ on: D(-11), field: 'raised' }, { on: D(-7), field: 'status', from: 'Proposed', to: 'Rejected', by: 'Morgan Reyes' }],
+    },
+    {
+      id: makeId(), num: 3, title: 'Add a store locator page', kind: 'scope',
+      description: 'Sales want a store locator with a map at launch. Needs a maps API key and two days of front-end work.',
+      requester: 'Morgan Reyes', raised: D(-3), cost: 4500, days: 3, status: 'proposed', tasks: [id.frontend], line: budget[1].id,
+      history: [{ on: D(-3), field: 'raised' }],
+    },
+    {
+      id: makeId(), num: 4, title: 'Second hosting region for failover', kind: 'budget',
+      description: 'IT recommend a standby region so the site stays up if the main one fails. No schedule impact.',
+      requester: 'IT operations', raised: D(-1), cost: 1800, days: 0, status: 'proposed', tasks: [id.launch], line: budget[2].id,
+      history: [{ on: D(-1), field: 'raised' }],
+    },
   ]
   return {
     v: 3,
@@ -90,7 +123,7 @@ export function seedState(todayDay = today()): AppState {
     projects: [{
       id: 'p1', name: 'Website relaunch (example)', key: 'WEB',
       description: 'Sample project to show how plans, the Gantt chart and tickets fit together. Edit it or delete it.',
-      tasks, tickets, risks, seq: 7, view: 'dashboard', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders, budget,
+      tasks, tickets, risks, seq: 7, view: 'dashboard', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders, budget, changes,
     }],
   }
 }
@@ -234,6 +267,28 @@ export function parseBackup(text: string): AppState | string {
       ...(Array.isArray(l.tasks) && l.tasks.length ? { tasks: ids(l.tasks) } : {}),
       ...(str(l.notes).trim() ? { notes: str(l.notes) } : {}),
     }, taskIds))
+    // Files saved before change requests existed have none.
+    const lineIds = new Set(budget.map((l) => l.id))
+    const changeList = (Array.isArray(p.changes) ? p.changes : []).filter(isObj)
+    const changes: ChangeRequest[] = changeList.map((c, i) => keepChangeLinks({
+      id: str(c.id, makeId()),
+      num: Number.isInteger(c.num) && (c.num as number) > 0 ? (c.num as number) : i + 1,
+      title: str(c.title),
+      kind: oneOf(CHANGE_KINDS.map(([k]) => k), c.kind, 'scope'),
+      description: str(c.description),
+      requester: str(c.requester),
+      raised: isValidDate(c.raised) ? c.raised : fromDay(today()),
+      cost: amount(c.cost),
+      days: Number.isFinite(Number(c.days)) ? Math.round(Number(c.days)) : 0,
+      status: oneOf(CHANGE_STATUSES.map(([k]) => k), c.status, 'proposed'),
+      ...(c.status !== 'proposed' && isValidDate(c.decided) ? { decided: c.decided } : {}),
+      ...(str(c.decidedBy).trim() ? { decidedBy: str(c.decidedBy).trim() } : {}),
+      ...(str(c.decision).trim() ? { decision: str(c.decision).trim() } : {}),
+      ...(Array.isArray(c.tasks) && c.tasks.length ? { tasks: ids(c.tasks) } : {}),
+      ...(typeof c.line === 'string' && c.line ? { line: c.line } : {}),
+      ...(isObj(c.applied) ? { applied: parseApplied(c.applied) } : {}),
+      ...(Array.isArray(c.history) && c.history.length ? { history: parseChangeHistory(c.history) } : {}),
+    }, taskIds, lineIds))
     return {
       id: str(p.id, makeId()),
       name: str(p.name, 'Untitled project'),
@@ -245,7 +300,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
@@ -254,6 +309,7 @@ export function parseBackup(text: string): AppState | string {
       ...(savedBaselines.length ? { savedBaselines } : {}),
       ...(stakeholders.length ? { stakeholders } : {}),
       ...(budget.length ? { budget } : {}),
+      ...(changes.length ? { changes } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
@@ -285,6 +341,25 @@ function parseRiskHistory(items: unknown[]): RiskChange[] {
     ...(typeof c.from === 'string' ? { from: c.from } : {}),
     ...(typeof c.to === 'string' ? { to: c.to } : {}),
   }))
+}
+
+const CHANGE_FIELDS = ['raised', 'title', 'kind', 'cost', 'days', 'status'] as const
+function parseChangeHistory(items: unknown[]): ChangeEvent[] {
+  return items.filter(isObj).filter((c) => isValidDate(c.on) && CHANGE_FIELDS.includes(c.field as ChangeEvent['field'])).map((c) => ({
+    on: c.on as string,
+    field: c.field as ChangeEvent['field'],
+    ...(typeof c.from === 'string' ? { from: c.from } : {}),
+    ...(typeof c.to === 'string' ? { to: c.to } : {}),
+    ...(typeof c.by === 'string' && c.by ? { by: c.by } : {}),
+  }))
+}
+
+function parseApplied(a: Record<string, unknown>): NonNullable<ChangeRequest['applied']> {
+  const b = a.budget
+  return {
+    ...(typeof a.baseline === 'string' && a.baseline ? { baseline: a.baseline } : {}),
+    ...(isObj(b) && typeof b.line === 'string' && Number.isFinite(Number(b.amount)) ? { budget: { line: b.line, ref: str(b.ref), amount: Number(b.amount) } } : {}),
+  }
 }
 
 /** Free-text stakeholder entries: trimmed, blanks and repeats dropped, left out when empty. */

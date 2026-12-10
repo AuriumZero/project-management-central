@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { currentScope, HEALTHS, reportScopes, statusReport } from '../lib/statusReport'
 import type { Health } from '../lib/statusReport'
+import { earnedValue, hasEarnedValue } from '../lib/earnedValue'
 import { RISK_KINDS } from '../lib/types'
 import type { Project, RiskKind } from '../lib/types'
 import { Field, Modal } from './Modal'
@@ -49,15 +50,19 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const hasPeople = (project.stakeholders?.length ?? 0) > 0
   const [withBudget, setWithBudget] = useState(true)
   const hasBudget = (project.budget?.length ?? 0) > 0
+  const [withEv, setWithEv] = useState(true)
+  const hasEv = useMemo(() => hasEarnedValue(earnedValue(project, asOfDay)), [project, asOfDay])
+  const [withChanges, setWithChanges] = useState(true)
+  const hasChanges = (project.changes?.length ?? 0) > 0
   const output = useRef<HTMLTextAreaElement>(null)
 
   // A scope whose task was deleted falls back to the whole project.
   const scopeId = scopes.some((t) => t.id === scope) ? scope : ''
 
   const generated = useMemo(
-    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, raid: raidShown, stakeholders: people, budget: withBudget }),
+    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, raid: raidShown, stakeholders: people, budget: withBudget, earnedValue: withEv && hasEv, changes: withChanges }),
     // raidShown follows from raid and the project.
-    [project, scopeId, asOfDay, health, summary, tickets, raid, people, withBudget],
+    [project, scopeId, asOfDay, health, summary, tickets, raid, people, withBudget, withEv, hasEv, withChanges],
   )
   // The text can be touched up before copying; changing an option rebuilds it.
   const [text, setText] = useState(generated)
@@ -108,6 +113,12 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
           </label>
           <label className="report-check" title={hasBudget ? 'Budget totals, and IO/PO lines that are over or close' : 'No budget lines on the Budget tab'}>
             <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
+          </label>
+          <label className="report-check" title={hasEv ? 'CPI, SPI and the cost forecast, for the whole project' : 'Needs approved budget lines and a plan'}>
+            <input type="checkbox" checked={withEv && hasEv} disabled={!hasEv || !!scopeId} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
+          </label>
+          <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No change requests logged'}>
+            <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
           </label>
         </fieldset>
         <fieldset className="field">

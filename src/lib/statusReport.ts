@@ -8,7 +8,10 @@ import { byDate, isDueSoon, reportDate } from './raidDates'
 import { kindLabel, orderRisks, usesLikelihood } from './riskHistory'
 import { flagText, isFlagged, linesForTasks, money, refLabel, shareText, totals } from './budget'
 import { STATUSES } from './types'
-import type { Baseline, Project, Risk, RiskKind, Task, Ticket } from './types'
+import { changeId, changeTotals, daysWaiting, impactText, orderChanges } from './changes'
+import { costVerdict, earnedValue, hasEarnedValue, indexText, scheduleVerdict } from './earnedValue'
+import type { EvFigures } from './earnedValue'
+import type { Baseline, ChangeRequest, Project, Risk, RiskKind, Task, Ticket } from './types'
 
 // A plain-text status update for a whole project or one parent task, ready to
 // paste into an email or chat. Everything here is pure so it can be tested
@@ -43,6 +46,10 @@ export interface ReportOptions {
   stakeholders?: boolean
   /** Budget totals and the IO/PO lines that are over or close. */
   budget?: boolean
+  /** CPI, SPI and the cost forecast for the whole project. */
+  earnedValue?: boolean
+  /** Change requests waiting for a decision, and those decided in the last 30 days. */
+  changes?: boolean
 }
 
 /** Parent tasks a report can be scoped to, in plan order. */
@@ -312,6 +319,18 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     section(linked.length ? 'Budget for this work' : 'Budget', budgetLines(funding))
   }
 
+  if (opts.earnedValue && !parent) {
+    const ev = earnedValue(project, asOf)
+    if (hasEarnedValue(ev)) section('Earned value', evLines(ev))
+  }
+
+  if (opts.changes && project.changes?.length) {
+    // For a parent task, only the changes that touch it.
+    const ids = new Set(tasks.map((t) => t.id))
+    const list = parent ? project.changes.filter((c) => c.tasks?.some((id) => ids.has(id))) : project.changes
+    if (list.length) section('Change requests', changeLines(list, asOf, day))
+  }
+
   // The RAID log, one section per type that was asked for, open items only:
   // risks and assumptions by impact × likelihood, issues, decisions and
   // dependencies by impact.
@@ -351,4 +370,30 @@ export function budgetLines(lines: NonNullable<Project['budget']>, label = refLa
     .sort((a, b) => a.t.remaining - b.t.remaining)
     .map(({ l, t }) => `${label(l)}${l.vendor.trim() ? ` (${l.vendor.trim()})` : ''}: ${t.state === 'over' ? 'OVER BUDGET, ' : t.state === 'near' ? 'close to budget, ' : ''}${flagText(t)}`)
   return [head, ...flagged]
+}
+
+/** The earned value section: the two indices, the forecast, and the amounts behind them. */
+export function evLines(ev: EvFigures & Parameters<typeof scheduleVerdict>[0]): string[] {
+  const lower = (s: string) => s[0].toLowerCase() + s.slice(1).replace(/\.$/, '')
+  return [
+    `CPI ${indexText(ev.cpi)}${ev.cpi === null ? '' : ` (${lower(costVerdict(ev))})`}`,
+    `SPI ${indexText(ev.spi)}${ev.spi === null ? '' : ` (${lower(scheduleVerdict(ev))})`}`,
+    ...(ev.eac !== null && ev.vac !== null ? [`Forecast at completion ${money(ev.eac)} against a ${money(ev.bac)} budget: ${ev.vac < 0 ? `${money(-ev.vac)} over` : `${money(ev.vac)} under`}`] : []),
+    `Planned ${money(ev.pv)}, earned ${money(ev.ev)}, spent ${money(ev.ac)}`,
+  ]
+}
+
+/** The change request section: what's waiting, then what was decided in the last 30 days, then the running total. */
+export function changeLines(changes: ChangeRequest[], asOf: number, day: (d: number) => string, prefix = ''): string[] {
+  const title = (c: ChangeRequest) => `${prefix}${changeId(c)} ${c.title.trim() || 'Untitled change'} (${impactText(c)})`
+  const t = changeTotals(changes)
+  const ordered = orderChanges(changes)
+  const waiting = ordered.filter((c) => c.status === 'proposed').map((c) => {
+    const n = daysWaiting(c, asOf)
+    return `Waiting for a decision: ${title(c)}${c.requester.trim() ? `, requested by ${c.requester.trim()}` : ''}, ${n} day${n === 1 ? '' : 's'} waiting`
+  })
+  const recent = ordered.filter((c) => c.status !== 'proposed' && c.decided && asOf - toDay(c.decided) <= 30).map((c) =>
+    `${c.status === 'approved' ? 'Approved' : 'Rejected'} ${day(toDay(c.decided!))}${c.decidedBy ? ` by ${c.decidedBy}` : ''}: ${title(c)}${c.decision ? `. ${c.decision}` : ''}`)
+  const total = t.approved.count ? [`Approved to date: ${t.approved.count} change${t.approved.count === 1 ? '' : 's'}, ${impactText(t.approved)}`] : []
+  return [...waiting, ...recent, ...total]
 }

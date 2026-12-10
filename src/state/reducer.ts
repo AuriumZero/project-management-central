@@ -8,7 +8,9 @@ import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '
 import { linkProgram } from '../lib/program'
 import { keepLinks } from '../lib/stakeholders'
 import { keepBudgetLinks } from '../lib/budget'
-import type { AppState, Baseline, BudgetLine, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import { decideChange, editChange, keepChangeLinks, raiseChange } from '../lib/changes'
+import type { Decision } from '../lib/changes'
+import type { AppState, Baseline, BudgetLine, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -52,6 +54,11 @@ export type Action =
   /** Adds a budget line, or replaces the one with the same id. */
   | { type: 'saveBudgetLine'; line: BudgetLine }
   | { type: 'deleteBudgetLine'; id: string }
+  /** Raises a change request, or saves edits to one (recorded in its history on `on`, today). */
+  | { type: 'saveChange'; change: ChangeRequest; on: string }
+  | { type: 'deleteChange'; id: string }
+  /** Approves, rejects or reopens a change request, optionally raising its budget line and saving a new baseline. */
+  | ({ type: 'decideChange' } & Decision)
   | { type: 'saveTicket'; ticket: Ticket }
   | { type: 'setTicketStatus'; id: string; status: Status }
   | { type: 'deleteTicket'; id: string }
@@ -368,6 +375,7 @@ function apply(state: AppState, action: Action): AppState {
           tickets: p.tickets.map((t) => (gone.has(t.taskId) ? { ...t, taskId: '' } : t)),
           ...(p.stakeholders ? { stakeholders: p.stakeholders.map((s) => keepLinks(s, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
           ...(p.budget ? { budget: p.budget.map((l) => keepBudgetLinks(l, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
+          ...(p.changes ? { changes: p.changes.map((c) => keepChangeLinks(c, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))), new Set((p.budget ?? []).map((l) => l.id)))) } : {}),
         }
       })
 
@@ -396,8 +404,31 @@ function apply(state: AppState, action: Action): AppState {
     case 'deleteBudgetLine':
       return withCurrent(state, (p) => {
         if (!p.budget?.some((l) => l.id === action.id)) return p
-        return { ...p, budget: p.budget.filter((l) => l.id !== action.id) }
+        const budget = p.budget.filter((l) => l.id !== action.id)
+        const lineIds = new Set(budget.map((l) => l.id))
+        const taskIds = new Set(p.tasks.map((t) => t.id))
+        return { ...p, budget, ...(p.changes ? { changes: p.changes.map((c) => keepChangeLinks(c, taskIds, lineIds)) } : {}) }
       })
+
+    case 'saveChange':
+      return withCurrent(state, (p) => {
+        const c = keepChangeLinks(action.change, new Set(p.tasks.map((t) => t.id)), new Set((p.budget ?? []).map((l) => l.id)))
+        const list = p.changes ?? []
+        const old = list.find((x) => x.id === c.id)
+        const changes = old ? list.map((x) => (x === old ? editChange(old, c, action.on) : x)) : [...list, raiseChange(c)]
+        return { ...p, changes }
+      })
+
+    case 'deleteChange':
+      return withCurrent(state, (p) => {
+        if (!p.changes?.some((c) => c.id === action.id)) return p
+        return { ...p, changes: p.changes.filter((c) => c.id !== action.id) }
+      })
+
+    case 'decideChange': {
+      const { type: _type, ...decision } = action
+      return withCurrent(state, (p) => decideChange(p, decision))
+    }
 
     case 'unpinTask':
       return withTasks(state, (tasks) => unpinLinked(tasks, action.id))

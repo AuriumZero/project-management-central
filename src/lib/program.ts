@@ -7,7 +7,9 @@ import { childrenOf, schedule } from './plan'
 import { flagText, isFlagged, money, programBudget, refLabel, shareText } from './budget'
 import { isDueSoon, raidDate, reportDate } from './raidDates'
 import { isAwaited, kindLabel, orderRisks, usesLikelihood } from './riskHistory'
-import { HEALTH_NAMES, scheduleHealth, statusOf, statusReport } from './statusReport'
+import { changeLines, HEALTH_NAMES, scheduleHealth, statusOf, statusReport } from './statusReport'
+import { impactText, programChanges } from './changes'
+import { hasEarnedValue, indexText, programEarnedValue } from './earnedValue'
 import type { Health, ScheduleHealth } from './statusReport'
 import type { AppState, CrossLink, Project, Risk, RiskKind, Task } from './types'
 
@@ -361,6 +363,10 @@ export interface ProgramReportOptions {
   tickets?: boolean
   /** Budget totals by project and the IO/PO numbers that are over or close. */
   budget?: boolean
+  /** CPI, SPI and the forecast for the program and each project. */
+  earnedValue?: boolean
+  /** Change requests across the projects: waiting, and decided in the last 30 days. */
+  changes?: boolean
 }
 
 const HEALTH_TEXT: Record<Exclude<Health, 'auto'>, string> = { 'on-track': 'ON TRACK', 'at-risk': 'AT RISK', 'off-track': 'OFF TRACK' }
@@ -459,10 +465,30 @@ export function programReport(state: AppState, opts: ProgramReportOptions): stri
     }
   }
 
+  if (opts.earnedValue) {
+    const ev = programEarnedValue(state, asOf)
+    const rows = ev.byProject.filter((x) => hasEarnedValue(x.ev))
+    if (rows.length) {
+      section('Earned value', [
+        `Program: CPI ${indexText(ev.cpi)}, SPI ${indexText(ev.spi)}${ev.eac !== null && ev.vac !== null ? `, forecast ${money(ev.eac)} against ${money(ev.bac)} (${ev.vac < 0 ? `${money(-ev.vac)} over` : `${money(ev.vac)} under`})` : ''}`,
+        ...rows.map(({ project, ev: pe }) =>
+          `${project.key} ${pname(project)}: CPI ${indexText(pe.cpi)}, SPI ${indexText(pe.spi)}${pe.vac !== null && pe.vac < 0 ? `, forecast ${money(-pe.vac)} over` : ''}`),
+      ])
+    }
+  }
+
+  if (opts.changes) {
+    const items = state.projects.flatMap((p) => (p.changes?.length ? changeLines(p.changes, asOf, day, `${p.key} `).filter((l) => !l.startsWith('Approved to date')) : []))
+    const t = programChanges(state).totals
+    if (items.length || t.approved.count) {
+      section('Change requests', [...items, ...(t.approved.count ? [`Approved to date across the program: ${t.approved.count} change${t.approved.count === 1 ? '' : 's'}, ${impactText(t.approved)}`] : [])])
+    }
+  }
+
   if (opts.projectReports) {
     for (const p of state.projects) {
       lines.push('', '—'.repeat(24), '')
-      lines.push(statusReport(p, { scope: '', asOf, tickets: opts.tickets, raid: opts.raid, budget: opts.budget }))
+      lines.push(statusReport(p, { scope: '', asOf, tickets: opts.tickets, raid: opts.raid, budget: opts.budget, earnedValue: opts.earnedValue, changes: opts.changes }))
     }
   }
   return lines.join('\n')

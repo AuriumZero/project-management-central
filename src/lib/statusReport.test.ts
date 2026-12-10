@@ -136,7 +136,7 @@ describe('budget in the report', () => {
     const text = statusReport(p, { scope: '', asOf, budget: true })
     const section = text.split('\nBUDGET\n')[1].split('\n\n')[0].split('\n')
     expect(section).toEqual([
-      '• $61,000 approved, $24,900 spent, $20,800 committed: $15,300 remaining (75% used)',
+      '• $61,000 approved, $21,600 spent, $24,100 committed: $15,300 remaining (75% used)',
       '• PO-40251 (Fabrikam QA contractors): OVER BUDGET, over by $1,200',
       '• PO-40218 (Northwind Design Studio): close to budget, $1,500 left (92% used)',
     ])
@@ -146,6 +146,6 @@ describe('budget in the report', () => {
   it('reports on the lines that pay for a phase', () => {
     const p = sample()
     const text = statusReport(p, { scope: byName(p, 'Design').id, asOf, budget: true })
-    expect(text).toContain('BUDGET FOR THIS WORK\n• $18,000 approved, $9,500 spent, $7,000 committed: $1,500 remaining (92% used)')
+    expect(text).toContain('BUDGET FOR THIS WORK\n• $18,000 approved, $8,000 spent, $8,500 committed: $1,500 remaining (92% used)')
   })
 })

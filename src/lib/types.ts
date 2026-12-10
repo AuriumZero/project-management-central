@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -190,6 +190,56 @@ export interface BudgetLine {
   notes?: string
 }
 
+export type ChangeKind = 'scope' | 'schedule' | 'budget'
+export type ChangeStatus = 'proposed' | 'approved' | 'rejected'
+
+/**
+ * A change request: a proposed change to scope, schedule or budget, with
+ * what it would cost and how far it would move the finish, and the decision
+ * on it. Approved changes explain why the baseline or the budget moved.
+ */
+export interface ChangeRequest {
+  id: string
+  /** Shown as `CR<num>`. Handed out in order and never reused. */
+  num: number
+  title: string
+  kind: ChangeKind
+  description: string
+  /** Who asked for it. */
+  requester: string
+  /** The day it was raised. */
+  raised: ISODate
+  /** Extra cost if approved, in dollars. Negative for a saving. */
+  cost: number
+  /** Working days the finish moves if approved. Negative brings it in. */
+  days: number
+  status: ChangeStatus
+  /** The day it was approved or rejected. */
+  decided?: ISODate
+  /** Who approved or rejected it. */
+  decidedBy?: string
+  /** Why it was approved or rejected, or any conditions. */
+  decision?: string
+  /** Plan tasks it affects. */
+  tasks?: string[]
+  /** The budget line (by id) the cost would go to. */
+  line?: string
+  /** What approving it changed, kept as a record. */
+  applied?: { baseline?: string; budget?: { line: string; ref: string; amount: number } }
+  /** Raised, edits to the impact, and each decision, oldest first. */
+  history?: ChangeEvent[]
+}
+
+/** One entry in a change request's history. `from`/`to` are display text. */
+export interface ChangeEvent {
+  on: ISODate
+  field: 'raised' | 'title' | 'kind' | 'cost' | 'days' | 'status'
+  from?: string
+  to?: string
+  /** Who decided, for a change of status. */
+  by?: string
+}
+
 /** The plan as it was when you saved a baseline, to measure slippage against. */
 export interface Baseline {
   /** Set once a project keeps more than one baseline. */
@@ -229,6 +279,8 @@ export interface Project {
   stakeholders?: Stakeholder[]
   /** Budget lines by IO/PO number. Absent until the first one is added. */
   budget?: BudgetLine[]
+  /** The change request log. Absent until the first one is raised. */
+  changes?: ChangeRequest[]
 }
 
 export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget'
@@ -283,5 +335,15 @@ export const RISK_KINDS: ReadonlyArray<readonly [RiskKind, string]> = [
 export const BUDGET_KINDS: ReadonlyArray<readonly [BudgetLine['kind'], string]> = [
   ['po', 'PO'],
   ['io', 'IO'],
+]
+export const CHANGE_KINDS: ReadonlyArray<readonly [ChangeKind, string]> = [
+  ['scope', 'Scope'],
+  ['schedule', 'Schedule'],
+  ['budget', 'Budget'],
+]
+export const CHANGE_STATUSES: ReadonlyArray<readonly [ChangeStatus, string]> = [
+  ['proposed', 'Proposed'],
+  ['approved', 'Approved'],
+  ['rejected', 'Rejected'],
 ]
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month']
