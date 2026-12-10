@@ -557,3 +557,19 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .xlink.out { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent) }
 .link-row .link-fs { font: 600 11px var(--f-mono); color: var(--muted); text-align: center }
 .links.waits .link-row { grid-template-columns: minmax(0, 1fr) 40px 74px 30px }
+
+/* RAID key dates: the date field, the countdown or overdue flag under it, and a dependency's waiting task. */
+.due-cell { display: flex; flex-direction: column; gap: 2px }
+.due-cell .due-input { font-size: 12px; font-variant-numeric: tabular-nums }
+.due-cell .due-input.follows:not(:focus) { color: transparent }
+.due-flag { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 11.5px; color: var(--muted); padding: 0 6px }
+.due-flag b { font-weight: 600 }
+.due-flag.soon b { color: var(--p-high) }
+.due-flag.overdue { color: var(--crit) }
+.due-flag.overdue b { background: var(--crit-soft); color: var(--crit); border-radius: 8px; padding: 0 6px }
+.due-flag.live b { color: var(--p-high) }
+.due-cell .due-task { font-weight: 400 !important; font-size: 12px; color: var(--muted) }
+.risk-table tr.closed .due-flag { color: var(--muted) }
+.due-note { color: var(--muted) }
+.due-note.soon, .due-note.live { color: var(--p-high); font-weight: 600 }
+.due-note.overdue { color: var(--crit); font-weight: 600 }

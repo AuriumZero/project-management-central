@@ -4,7 +4,8 @@ import type { Calendar } from './calendar'
 import { criticalTasks, projectWideTasks, slack } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf, schedule } from './plan'
-import { isAwaited, orderRisks, usesLikelihood } from './riskHistory'
+import { isDueSoon, raidDate, reportDate } from './raidDates'
+import { isAwaited, kindLabel, orderRisks, usesLikelihood } from './riskHistory'
 import { HEALTH_NAMES, scheduleHealth, statusOf, statusReport } from './statusReport'
 import type { Health, ScheduleHealth } from './statusReport'
 import type { AppState, CrossLink, Project, Risk, RiskKind, Task } from './types'
@@ -415,6 +416,11 @@ export function programReport(state: AppState, opts: ProgramReportOptions): stri
     }), 'None.')
 
   const raid = opts.raid ?? {}
+  const soon = 14
+  const dueSoon = state.projects
+    .flatMap((p) => p.risks.filter((r) => !r.closed && raid[r.kind] && isDueSoon(r, asOf, p.tasks, soon)).map((r) => ({ p, r, d: reportDate(r, asOf, p.tasks), at: raidDate(r, p.tasks)!.day })))
+    .sort((a, b) => a.at - b.at)
+  section(`RAID items due in the next ${soon} days`, dueSoon.map(({ p, r, d }) => `${p.key} ${kindLabel(r.kind)}: ${r.name.trim() || 'Untitled'}, ${d}`))
   const SECTIONS: [RiskKind, string, (r: Risk) => string][] = [
     ['risk', 'Risks', (r) => `${r.likelihood}% likely, `],
     ['assumption', 'Assumptions', (r) => `${r.likelihood}% chance it proves wrong, `],
@@ -428,7 +434,11 @@ export function programReport(state: AppState, opts: ProgramReportOptions): stri
       orderRisks(p.risks.filter((r) => !r.closed && r.kind === kind), usesLikelihood(kind) && kind !== 'issue' ? 'exposure' : 'impact').map((r) => ({ p, r })))
     const weight = { high: 3, medium: 2, low: 1 } as const
     items.sort((a, b) => weight[b.r.impact] - weight[a.r.impact])
-    section(title, items.map(({ p, r }) => `${p.key}: ${r.name.trim() || 'Untitled'} (${what(r)}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`), 'None open.')
+    const when = (p: Project, r: Risk) => {
+      const d = reportDate(r, asOf, p.tasks)
+      return d ? `, ${d}` : ''
+    }
+    section(title, items.map(({ p, r }) => `${p.key}: ${r.name.trim() || 'Untitled'} (${what(r)}${r.impact} impact${when(p, r)})${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`), 'None open.')
   }
 
   if (opts.projectReports) {

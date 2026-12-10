@@ -4,7 +4,8 @@ import type { Calendar } from './calendar'
 import { projectWideTasks } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf } from './plan'
-import { orderRisks, usesLikelihood } from './riskHistory'
+import { byDate, isDueSoon, reportDate } from './raidDates'
+import { kindLabel, orderRisks, usesLikelihood } from './riskHistory'
 import { STATUSES } from './types'
 import type { Baseline, Project, Risk, RiskKind, Task, Ticket } from './types'
 
@@ -305,7 +306,14 @@ export function statusReport(project: Project, opts: ReportOptions): string {
   // dependencies by impact.
   const raid = opts.raid ?? {}
   const open = project.risks.filter((r) => !r.closed)
-  const line = (r: Risk, what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact)${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
+  const when = (r: Risk) => {
+    const d = reportDate(r, asOf, project.tasks)
+    return d ? `, ${d}` : ''
+  }
+  const line = (r: Risk, what: string) => `${r.name.trim() || 'Untitled'} (${what}${r.impact} impact${when(r)})${r.notes.trim() ? `: ${r.notes.trim()}` : ''}`
+  // First, anything of those types whose date is past or within the look-ahead.
+  const dueSoon = byDate(open.filter((r) => raid[r.kind] && isDueSoon(r, asOf, project.tasks, lookahead)), project.tasks)
+  section(`RAID items due in the next ${lookahead} days`, dueSoon.map((r) => `${kindLabel(r.kind)}: ${r.name.trim() || 'Untitled'}, ${reportDate(r, asOf, project.tasks)}`))
   const RAID_SECTIONS: [RiskKind, string, (r: Risk) => string][] = [
     ['risk', 'Risks', (r) => `${r.likelihood}% likely, `],
     ['assumption', 'Assumptions', (r) => `${r.likelihood}% chance it proves wrong, `],

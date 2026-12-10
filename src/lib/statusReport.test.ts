@@ -54,9 +54,9 @@ describe('statusReport', () => {
     expect(text).toContain('COMPLETED\n• Stakeholder interviews (Alex): finished Nov 24')
     expect(text).toContain('6 open: 2 backlog, 2 to do, 2 in progress')
     expect(text).toContain('• WEB-5 Old blog URLs return 404 [Backlog, urgent, due Dec 16]')
-    expect(text).toContain('RISKS\n• Content owners are slow to sign off copy (60% likely, high impact)')
+    expect(text).toContain('RISKS\n• Content owners are slow to sign off copy (60% likely, high impact, watch from Dec 14, in 12 days)')
     expect(text).toContain('ISSUES\n• Front-end developer on leave')
-    expect(text).toContain('DECISIONS NEEDED\n• Big-bang launch or staged migration (high impact)')
+    expect(text).toContain('DECISIONS NEEDED\n• Big-bang launch or staged migration (high impact, decide by Dec 8, in 6 days)')
     expect(text).not.toContain('ASSUMPTIONS')
   })
 

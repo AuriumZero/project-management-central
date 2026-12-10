@@ -1,5 +1,7 @@
+import { formatDay, toDay } from './dates'
+import { byDate } from './raidDates'
 import { IMPACTS, RISK_KINDS } from './types'
-import type { ISODate, Risk, RiskChange, RiskKind } from './types'
+import type { ISODate, Risk, RiskChange, RiskKind, Task } from './types'
 
 /** `Risk`, `Assumption`, `Issue`, `Decision` or `Dependency`. */
 export const kindLabel = (kind: RiskKind) => RISK_KINDS.find(([k]) => k === kind)?.[1] ?? 'Risk'
@@ -39,14 +41,15 @@ export function raidIds(risks: Risk[]): Map<string, string> {
 // A risk's history: what changed and when. Pure, so the reducer can keep it
 // and tests can check it.
 
-type Tracked = 'name' | 'kind' | 'impact' | 'likelihood'
-const TRACKED: readonly Tracked[] = ['name', 'kind', 'impact', 'likelihood']
+type Tracked = 'name' | 'kind' | 'impact' | 'likelihood' | 'due'
+const TRACKED: readonly Tracked[] = ['name', 'kind', 'impact', 'likelihood', 'due']
 
 const shown: Record<Tracked, (r: Risk) => string> = {
   name: (r) => r.name,
   kind: (r) => kindLabel(r.kind),
   impact: (r) => ({ low: 'Low', medium: 'Medium', high: 'High' })[r.impact] ?? IMPACTS[1][1],
   likelihood: (r) => (usesLikelihood(r.kind) ? `${r.likelihood}%` : '—'),
+  due: (r) => (r.due ? formatDay(toDay(r.due), { month: 'short', day: 'numeric', year: 'numeric' }) : 'none'),
 }
 
 /**
@@ -94,7 +97,7 @@ export function reopenRisk(risk: Risk, on: ISODate): Risk {
 }
 
 const LABEL: Record<RiskChange['field'], string> = {
-  name: 'Renamed', kind: 'Type', impact: 'Impact', likelihood: 'Likelihood', closed: 'Closed', reopened: 'Reopened',
+  name: 'Renamed', kind: 'Type', impact: 'Impact', likelihood: 'Likelihood', due: 'Date', closed: 'Closed', reopened: 'Reopened',
 }
 
 /** e.g. `Impact: Medium → High`, `Closed: Supplier confirmed the date`. */
@@ -104,10 +107,11 @@ export function describeChange(c: RiskChange): string {
   return `${LABEL[c.field]}: ${c.from} → ${c.to}`
 }
 
-export type RiskOrder = 'own' | 'triage' | 'impact' | 'exposure'
+export type RiskOrder = 'own' | 'due' | 'triage' | 'impact' | 'exposure'
 
 export const RISK_ORDERS: ReadonlyArray<readonly [RiskOrder, string]> = [
   ['own', 'Your order'],
+  ['due', 'Date, soonest first'],
   ['triage', 'Type, then impact'],
   ['impact', 'Impact, then type'],
   ['exposure', 'Impact × likelihood'],
@@ -122,10 +126,12 @@ export const exposure = (r: Risk) => (usesLikelihood(r.kind) ? IMPACT_RANK[r.imp
  * `triage`: RAID order (risks, assumptions, issues, decisions, dependencies), then high
  * impact first, then most likely first. `impact`: high impact first, then RAID
  * order, then most likely. `exposure`: impact × likelihood, highest first.
- * Ties keep your own order.
+ * `due`: soonest key date first, undated last (`tasks` gives a linked
+ * dependency its date). Ties keep your own order.
  */
-export function orderRisks(risks: Risk[], order: RiskOrder): Risk[] {
+export function orderRisks(risks: Risk[], order: RiskOrder, tasks: readonly Task[] = []): Risk[] {
   if (order === 'own') return risks
+  if (order === 'due') return byDate(risks, tasks)
   const at = new Map(risks.map((r, i) => [r.id, i]))
   const byKind = (a: Risk, b: Risk) => kindRank(a.kind) - kindRank(b.kind)
   const byImpact = (a: Risk, b: Risk) => IMPACT_RANK[b.impact] - IMPACT_RANK[a.impact]

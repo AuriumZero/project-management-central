@@ -54,13 +54,16 @@ export function seedState(todayDay = today()): AppState {
   ]
   const risk = (name: string, impact: Risk['impact'], likelihood: number, notes: string): Risk =>
     ({ id: makeId(), name, kind: likelihood >= 100 ? 'issue' : 'risk', impact, likelihood, notes })
+  // Each entry's key date: when a risk could hit, when to check an assumption,
+  // resolve an issue or make a decision. The dependency follows the start of
+  // the task that waits on it.
   const risks: Risk[] = [
-    risk('Content owners are slow to sign off copy', 'high', 60, 'Migration can\'t finish without approved copy. Ask each owner for a named deputy.'),
-    risk('Old blog URLs break on launch', 'medium', 40, 'Redirect map is in ticket WEB-5.'),
-    risk('Front-end developer on leave for a week in October', 'medium', 100, 'Already confirmed, so this is an issue. Alex covers code review.'),
-    { ...risk('Product data from the old CMS exports cleanly', 'medium', 30, 'If it doesn\'t, product pages need a manual clean-up pass.'), kind: 'assumption' },
-    { ...risk('Big-bang launch or staged migration', 'high', 50, 'Morgan to decide before the design review. Staged is safer but means running both sites for a month.'), kind: 'decision' },
-    { ...risk('New hosting account from IT', 'high', 50, 'Needed before the build can be deployed anywhere. IT have it in their queue; chase for a date.'), kind: 'dependency' },
+    { ...risk('Content owners are slow to sign off copy', 'high', 60, 'Migration can\'t finish without approved copy. Ask each owner for a named deputy.'), due: D(12) },
+    { ...risk('Old blog URLs break on launch', 'medium', 40, 'Redirect map is in ticket WEB-5.'), due: D(31) },
+    { ...risk('Front-end developer on leave for a week in October', 'medium', 100, 'Already confirmed, so this is an issue. Alex covers code review.'), due: D(9) },
+    { ...risk('Product data from the old CMS exports cleanly', 'medium', 30, 'If it doesn\'t, product pages need a manual clean-up pass.'), kind: 'assumption', due: D(-1) },
+    { ...risk('Big-bang launch or staged migration', 'high', 50, 'Morgan to decide before the design review. Staged is safer but means running both sites for a month.'), kind: 'decision', due: D(6) },
+    { ...risk('New hosting account from IT', 'high', 50, 'Needed before the build can be deployed anywhere. IT have it in their queue; chase for a date.'), kind: 'dependency', task: id.qa },
   ]
   const person = (name: string, role: string, influence: Stakeholder['influence'], interest: Stakeholder['interest'], owns: string[], affectedBy: string[], notes = ''): Stakeholder =>
     ({ id: makeId(), name, role, contact: '', influence, interest, owns: owns.map((k) => id[k]), affectedBy: affectedBy.map((k) => id[k]), notes })
@@ -185,6 +188,8 @@ export function parseBackup(text: string): AppState | string {
       impact: oneOf(IMPACTS.map(([i]) => i), r.impact, 'medium'),
       likelihood: Math.min(100, Math.max(0, Math.round(Number(r.likelihood) || 0))),
       notes: str(r.notes),
+      ...(isValidDate(r.due) ? { due: r.due } : {}),
+      ...(r.kind === 'dependency' && taskIds.has(str(r.task)) ? { task: str(r.task) } : {}),
       ...(isValidDate(r.logged) ? { logged: r.logged } : {}),
       ...(isValidDate(r.closed) ? { closed: r.closed, ...(str(r.resolution).trim() ? { resolution: str(r.resolution).trim() } : {}) } : {}),
       ...(Array.isArray(r.history) && r.history.length ? { history: parseRiskHistory(r.history) } : {}),
@@ -247,7 +252,7 @@ function waits(value: unknown): Pick<Task, 'waitsOn'> {
   return links.length ? { waitsOn: links } : {}
 }
 
-const RISK_FIELDS = ['name', 'kind', 'impact', 'likelihood', 'closed', 'reopened'] as const
+const RISK_FIELDS = ['name', 'kind', 'impact', 'likelihood', 'due', 'closed', 'reopened'] as const
 function parseRiskHistory(items: unknown[]): RiskChange[] {
   return items.filter(isObj).filter((c) => isValidDate(c.on) && RISK_FIELDS.includes(c.field as RiskChange['field'])).map((c) => ({
     on: c.on as string,

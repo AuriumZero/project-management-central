@@ -111,20 +111,31 @@ export interface Risk {
    */
   likelihood: number
   notes: string
+  /**
+   * The one date that matters for its type: decide by (decision), needed by
+   * (dependency), resolve by (issue), watch from (risk) or check by
+   * (assumption). See `raidDates`.
+   */
+  due?: ISODate
+  /**
+   * For a dependency, the plan task that waits on it. With no `due` of its
+   * own, the dependency is needed by that task's start.
+   */
+  task?: string
   /** The day it was logged, for entries made since the log kept history. */
   logged?: ISODate
   /** The day it was closed out. Closed entries stay in the log, hidden by default. */
   closed?: ISODate
   /** How it was resolved or why it no longer applies. */
   resolution?: string
-  /** Changes to type, impact, likelihood and name, and closing or reopening, oldest first. */
+  /** Changes to type, impact, likelihood, date and name, and closing or reopening, oldest first. */
   history?: RiskChange[]
 }
 
 /** One change in a risk's history. `from`/`to` are display text, e.g. `Medium` → `High`. */
 export interface RiskChange {
   on: ISODate
-  field: 'name' | 'kind' | 'impact' | 'likelihood' | 'closed' | 'reopened'
+  field: 'name' | 'kind' | 'impact' | 'likelihood' | 'due' | 'closed' | 'reopened'
   from?: string
   to?: string
 }

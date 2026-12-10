@@ -3,10 +3,11 @@ import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
 import { WORK_STATUS_NAME, workStatus } from './workStatus'
 import { ENGAGEMENT, engagement } from './stakeholders'
+import { raidDate, waitingTask } from './raidDates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
 import { feederOf } from './program'
-import type { AppState, Project, Task } from './types'
+import type { AppState, Project, Risk, Task } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
 
@@ -218,25 +219,32 @@ function daysInMonth(day: number): number {
 }
 
 function risksSheet(project: Project): Sheet {
+  // A dependency linked to a task with no date of its own is needed by the task's start.
+  const keyDate = (r: Risk) => {
+    const d = raidDate(r, project.tasks)
+    return d ? cell(excelDate(d.day), 'riskDate') : cell('', 'riskNum')
+  }
   const impact = { low: 'impactLow', medium: 'impactMedium', high: 'impactHigh' } as const
   const ids = raidIds(project.risks)
   return {
     name: 'RAID log',
-    cols: [6, 40, 10, 10, 12, 70, 10, 13, 40],
+    cols: [6, 40, 12, 10, 12, 13, 70, 10, 13, 40, 30],
     freeze: { rows: 1, cols: 0 },
-    autoFilter: `A1:I${project.risks.length + 1}`,
+    autoFilter: `A1:K${project.risks.length + 1}`,
     rows: [
-      ['ID', 'Item', 'Type', 'Impact', 'Likelihood', 'Notes', 'Status', 'Closed', 'Resolution'].map((h, i) => cell(h, (i >= 2 && i <= 4) || i === 6 || i === 7 ? 'headCenter' : 'head')),
+      ['ID', 'Item', 'Type', 'Impact', 'Likelihood', 'Key date', 'Notes', 'Status', 'Closed', 'Resolution', 'Waiting task'].map((h, i) => cell(h, (i >= 2 && i <= 5) || i === 7 || i === 8 ? 'headCenter' : 'head')),
       ...project.risks.map((r) => [
         cell(ids.get(r.id)!, 'riskNum'),
         cell(r.name, 'riskText'),
         cell(kindLabel(r.kind), 'riskNum'),
         cell(IMPACTS.find(([v]) => v === r.impact)?.[1] ?? r.impact, impact[r.impact]),
         usesLikelihood(r.kind) ? cell(r.likelihood / 100, 'riskPct') : cell('', 'riskNum'),
+        keyDate(r),
         cell(r.notes, 'riskText'),
         cell(r.closed ? 'Closed' : 'Open', 'riskNum'),
         r.closed ? cell(excelDate(toDay(r.closed)), 'riskDate') : cell('', 'riskNum'),
         cell(r.resolution ?? '', 'riskText'),
+        cell(waitingTask(r, project.tasks)?.name ?? '', 'riskText'),
       ]),
     ],
   }

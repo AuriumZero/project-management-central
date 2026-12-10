@@ -16,7 +16,7 @@ import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
 type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes' | 'status'
-type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes' | 'status' | 'closed' | 'resolution'
+type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes' | 'status' | 'closed' | 'resolution' | 'due' | 'task'
 
 /**
  * Accepted headings for each column, compared without case, spaces or
@@ -51,6 +51,8 @@ const RISK_HEADINGS: [RiskField, string[]][] = [
   ['status', ['status', 'state', 'openclosed']],
   ['closed', ['closed', 'closedon', 'dateclosed', 'closeddate', 'closedate']],
   ['resolution', ['resolution', 'outcome', 'closurenote', 'howresolved']],
+  ['due', ['keydate', 'date', 'due', 'duedate', 'targetdate', 'deadline', 'decideby', 'neededby', 'resolveby', 'watchfrom', 'checkby', 'by']],
+  ['task', ['waitingtask', 'neededfor', 'fortask', 'blockedtask', 'linkedtask', 'task', 'taskid']],
 ]
 
 /** `% Complete` → `percentcomplete`; a note in brackets such as `Impact (1-5)` is dropped. */
@@ -151,7 +153,7 @@ export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()
   if (risky) {
     result.riskSheet = risky.sheet.name
     result.riskColumns = [...risky.header.labels.values()]
-    result.risks = readRisks(risky.sheet, risky.header)
+    result.risks = readRisks(risky.sheet, risky.header, result)
   }
   return result
 }
@@ -307,7 +309,7 @@ const LIKELIHOOD_WORDS: [RegExp, number][] = [
   [/^(l|low|unlikely)/, 25],
 ]
 
-function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
+function readRisks(sheet: SheetData, header: Header<RiskField>, plan: Pick<ImportResult, 'tasks' | 'taskIdByNum'>): Risk[] {
   const at = (cells: (SheetCell | undefined)[], field: RiskField) => {
     const col = header.cols.get(field)
     return col === undefined ? undefined : cells[col]
@@ -325,6 +327,22 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
     if (!closed) return {}
     const resolution = at(cells, 'resolution')?.text.trim()
     return { closed: fromDay(on ?? today()), ...(resolution ? { resolution } : {}) }
+  }
+
+  // A dependency's waiting task, by the plan's ID number or by name.
+  const taskOf = (cell: SheetCell | undefined) => {
+    const text = cell?.text.trim() ?? ''
+    if (!text) return undefined
+    const byNum = /^\d+$/.test(text) ? plan.taskIdByNum.get(Number(text)) : undefined
+    return byNum ? plan.tasks.find((t) => t.id === byNum) : plan.tasks.find((t) => t.name.trim().toLowerCase() === text.toLowerCase())
+  }
+  // The key date, and for a dependency the task waiting on it. A date that is
+  // just the task's start (as the export writes it) is left to follow the task.
+  const dateFields = (cells: (SheetCell | undefined)[], kind: RiskKind): Partial<Risk> => {
+    const day = dayOf(at(cells, 'due'))
+    const task = kind === 'dependency' ? taskOf(at(cells, 'task')) : undefined
+    const due = day === null || (task && toDay(task.start) === day) ? undefined : fromDay(day)
+    return { ...(due ? { due } : {}), ...(task ? { task: task.id } : {}) }
   }
 
   return rows.map((cells) => {
@@ -347,6 +365,7 @@ function readRisks(sheet: SheetData, header: Header<RiskField>): Risk[] {
       impact,
       likelihood: likelihood ?? (kind === 'issue' ? 100 : 50),
       notes: at(cells, 'notes')?.text ?? '',
+      ...dateFields(cells, kind),
       ...closedFields(cells),
     }
   })

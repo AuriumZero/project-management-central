@@ -202,6 +202,16 @@ describe('program view data', () => {
     // Each project's own report follows.
     expect(text).toContain('Project B\nStatus report, Monday, December 7, 2026')
   })
+
+  it('lists RAID items due soon across the projects in the program report', () => {
+    const s = linkProgram(program())
+    const r = (id: string, extra: Partial<Risk>): Risk => ({ id, name: id, kind: 'issue', impact: 'medium', likelihood: 100, notes: '', ...extra })
+    s.projects[0] = { ...s.projects[0], risks: [r('Lift broken', { due: '2026-12-10' })] }
+    s.projects[1] = { ...s.projects[1], risks: [r('Pick vendor', { kind: 'decision', due: '2026-12-04' }), r('Far off', { due: '2027-02-01' })] }
+    const text = programReport(s, { asOf, raid: { issue: true, decision: true } })
+    expect(text).toContain('RAID ITEMS DUE IN THE NEXT 14 DAYS\n• B Decision: Pick vendor, decide by Dec 4, 3 DAYS OVERDUE\n• A Issue: Lift broken, resolve by Dec 10, in 3 days\n')
+    expect(text).toContain('• B: Far off (medium impact, resolve by Feb 1, 2027, in 56 days)')
+  })
 })
 
 describe('Excel with linked projects', () => {
