@@ -169,3 +169,41 @@ describe('importing from Excel', () => {
     expect(nameFromFile('Q4 launch.xlsx')).toBe('Q4 launch')
   })
 })
+
+describe('importing a budget', () => {
+  it('reads back the budget exported from this app, with the tasks each line pays for', async () => {
+    const project = seedState(todayDay).projects[0]
+    const result = readPlan(await readWorkbook(planWorkbook(project, todayDay)), project.workWeek, todayDay)
+    expect(result.budgetSheet).toBe('Budget')
+    // The total row isn't a line.
+    expect(result.budget.map(({ ref, kind, vendor, approved, committed, spent, notes }) => ({ ref, kind, vendor, approved, committed, spent, notes })))
+      .toEqual(project.budget!.map(({ ref, kind, vendor, approved, committed, spent, notes }) => ({ ref, kind, vendor, approved, committed, spent, notes })))
+    const name = (id: string, tasks: { id: string; name: string }[]) => tasks.find((t) => t.id === id)!.name
+    expect(result.budget.map((l) => (l.tasks ?? []).map((id) => name(id, result.tasks))))
+      .toEqual(project.budget!.map((l) => (l.tasks ?? []).map((id) => name(id, project.tasks))))
+    // Nothing else mistook the budget sheet for its own.
+    expect(result.tasks).toHaveLength(project.tasks.length)
+    expect(result.risks).toHaveLength(project.risks.length)
+    expect(result.tickets).toHaveLength(project.tickets.length)
+  })
+
+  it('reads a finance export with its own headings and money as text', () => {
+    const csv = 'PO Number,Supplier,PO Value,Open Amount,Actuals,Task\r\n'
+      + '4500012345,Contoso,"$12,000.00","$2,500.00","$9,800.00",Front end\r\n'
+      + 'IO 7731,Content team,25000,,"(200)",\r\n'
+      + 'Grand total,,37000,2500,9600,\r\n'
+      + '4500012399,Fabrikam,lots,0,0,\r\n'
+    const project = seedState(todayDay).projects[0]
+    const { budget, warnings, budgetColumns, tasks } = readPlan(readCsv(csv, 'finance'), 'weekdays', todayDay, project.tasks)
+    expect(tasks).toEqual([])
+    expect(budgetColumns).toEqual(['PO Number', 'Supplier', 'PO Value', 'Open Amount', 'Actuals', 'Task'])
+    expect(budget.map((l) => [l.ref, l.kind, l.vendor, l.approved, l.committed, l.spent])).toEqual([
+      ['4500012345', 'po', 'Contoso', 12000, 2500, 9800],
+      ['IO 7731', 'io', 'Content team', 25000, 0, -200],
+      ['4500012399', 'po', 'Fabrikam', 0, 0, 0],
+    ])
+    // With no plan in the file, a task name links to the open project's task.
+    expect(budget[0].tasks).toEqual([project.tasks.find((t) => t.name === 'Front end')!.id])
+    expect(warnings).toEqual(['Row 5, 4500012399: PO Value “lots” isn\'t an amount, so it\'s 0.'])
+  })
+})

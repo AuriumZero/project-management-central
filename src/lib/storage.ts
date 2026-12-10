@@ -5,7 +5,8 @@ import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
 import { IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
 import { cleanOther, keepLinks } from './stakeholders'
-import type { AppState, Baseline, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import { keepBudgetLinks } from './budget'
+import type { AppState, Baseline, BudgetLine, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -73,13 +74,23 @@ export function seedState(todayDay = today()): AppState {
     person('Customer support team', 'Answers customer questions', 'low', 'high', [], ['qa', 'launch'], 'Needs a week\'s notice of launch to update help articles.'),
     person('IT operations', 'Hosting and DNS', 'high', 'low', ['qa'], ['launch']),
   ]
+  // Funded by three POs and an internal order. QA contractors have gone over,
+  // and the design studio is close to its limit.
+  const line = (ref: string, kind: BudgetLine['kind'], vendor: string, approved: number, committed: number, spent: number, tasks: string[], notes = ''): BudgetLine =>
+    ({ id: makeId(), ref, kind, vendor, approved, committed, spent, tasks: tasks.map((k) => id[k]), ...(notes ? { notes } : {}) })
+  const budget: BudgetLine[] = [
+    line('IO-7731', 'io', 'Internal content team time', 25000, 0, 11200, ['content'], 'Charged monthly from timesheets.'),
+    line('PO-40218', 'po', 'Northwind Design Studio', 18000, 7000, 9500, ['design'], 'Wireframes and visual design. Final invoice due after the design review.'),
+    line('PO-40237', 'po', 'Contoso Cloud hosting (year one)', 6000, 4800, 0, ['qa', 'launch']),
+    line('PO-40251', 'po', 'Fabrikam QA contractors', 12000, 9000, 4200, ['qa'], 'Extra week of testing added after the design slip. Change request raised.'),
+  ]
   return {
     v: 3,
     current: 'p1',
     projects: [{
       id: 'p1', name: 'Website relaunch (example)', key: 'WEB',
       description: 'Sample project to show how plans, the Gantt chart and tickets fit together. Edit it or delete it.',
-      tasks, tickets, risks, seq: 7, view: 'dashboard', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders,
+      tasks, tickets, risks, seq: 7, view: 'dashboard', zoom: 'day', workWeek: 'weekdays', baseline, stakeholders, budget,
     }],
   }
 }
@@ -210,6 +221,19 @@ export function parseBackup(text: string): AppState | string {
       ...otherItems('affectedOther', s.affectedOther),
       notes: str(s.notes),
     }, taskIds))
+    const amount = (value: unknown) => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : 0)
+    // Files saved before budgets existed have none.
+    const budget: BudgetLine[] = (Array.isArray(p.budget) ? p.budget : []).filter(isObj).map((l) => keepBudgetLinks({
+      id: str(l.id, makeId()),
+      ref: str(l.ref),
+      kind: l.kind === 'io' ? 'io' : 'po',
+      vendor: str(l.vendor),
+      approved: amount(l.approved),
+      committed: amount(l.committed),
+      spent: amount(l.spent),
+      ...(Array.isArray(l.tasks) && l.tasks.length ? { tasks: ids(l.tasks) } : {}),
+      ...(str(l.notes).trim() ? { notes: str(l.notes) } : {}),
+    }, taskIds))
     return {
       id: str(p.id, makeId()),
       name: str(p.name, 'Untitled project'),
@@ -221,7 +245,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
@@ -229,6 +253,7 @@ export function parseBackup(text: string): AppState | string {
       ...(baseline ? { baseline } : {}),
       ...(savedBaselines.length ? { savedBaselines } : {}),
       ...(stakeholders.length ? { stakeholders } : {}),
+      ...(budget.length ? { budget } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
@@ -242,7 +267,7 @@ export function parseBackup(text: string): AppState | string {
   return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}) })
 }
 
-const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies']
+const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget']
 
 /** Links to milestones in other projects, left out when there are none. */
 function waits(value: unknown): Pick<Task, 'waitsOn'> {

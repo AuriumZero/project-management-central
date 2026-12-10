@@ -7,6 +7,7 @@ import { raidDate, waitingTask } from './raidDates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
 import { feederOf } from './program'
+import { BUDGET_STATE_NAMES, isFlagged, totals } from './budget'
 import type { AppState, Project, Risk, Task } from './types'
 import { buildXlsx, colName, excelDate, ref } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
@@ -17,6 +18,7 @@ const C = {
   soft: '#d3ebe7', bar: '#2f8c82', summary: '#3b4a45', milestone: '#c2410c', weekend: '#eef1f0', tint: '#f3f5f4',
 }
 const DATE = 'mmm d, yyyy'
+const MONEY = '$#,##0.00;[Red]-$#,##0.00'
 
 /** Every style the export uses; cells refer to them by position. */
 const STYLES = {
@@ -57,6 +59,14 @@ const STYLES = {
   impactLow: { bold: true, color: '#64748b', underline: C.line, valign: 'top', align: 'center' },
   impactMedium: { bold: true, color: '#c2410c', underline: C.line, valign: 'top', align: 'center' },
   impactHigh: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center' },
+  // Budget.
+  money: { underline: C.line, valign: 'top', numFmt: MONEY },
+  moneyOver: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', numFmt: MONEY },
+  totalLabel: { bold: true, fill: C.tint, underline: C.line },
+  totalMoney: { bold: true, fill: C.tint, underline: C.line, numFmt: MONEY },
+  totalPct: { bold: true, fill: C.tint, underline: C.line, align: 'center', numFmt: '0%' },
+  flagOver: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center' },
+  flagNear: { bold: true, color: '#c2410c', underline: C.line, valign: 'top', align: 'center' },
 } satisfies Record<string, CellStyle>
 
 type StyleName = keyof typeof STYLES
@@ -317,6 +327,50 @@ function stakeholdersSheet(project: Project): Sheet {
   }
 }
 
+/**
+ * The budget: one row per IO/PO line with its amounts, then a total row.
+ * Linked tasks are listed as `ID Name`, which the import reads back.
+ */
+function budgetSheet(project: Project): Sheet {
+  const lines = project.budget ?? []
+  const rows = outline(project.tasks)
+  const names = (ids: string[] = []) => rows.filter((r) => ids.includes(r.task.id)).map((r) => `${r.num} ${r.task.name}`).join('\n')
+  const head = ['IO/PO number', 'Type', 'Vendor / description', 'Approved', 'Committed', 'Spent', 'Remaining', '% Used', 'Flag', 'Pays for', 'Notes']
+  const all = totals(lines)
+  const flag = (state: ReturnType<typeof totals>['state']) => cell(isFlagged(state) ? BUDGET_STATE_NAMES[state] : '', state === 'over' || state === 'unfunded' ? 'flagOver' : 'flagNear')
+  return {
+    name: 'Budget',
+    cols: [16, 7, 36, 14, 14, 14, 14, 9, 18, 36, 50],
+    freeze: { rows: 1, cols: 1 },
+    autoFilter: `A1:${colName(head.length - 1)}${lines.length + 1}`,
+    rows: [
+      head.map((h, i) => cell(h, i === 1 || i === 7 || i === 8 ? 'headCenter' : 'head')),
+      ...lines.map((l) => {
+        const t = totals([l])
+        return [
+          cell(l.ref, 'riskText'),
+          cell(l.kind.toUpperCase(), 'riskNum'),
+          cell(l.vendor, 'riskText'),
+          cell(l.approved, 'money'),
+          cell(l.committed, 'money'),
+          cell(l.spent, 'money'),
+          cell(t.remaining, t.remaining < 0 ? 'moneyOver' : 'money'),
+          t.share === null ? cell('', 'riskNum') : cell(t.share, 'riskPct'),
+          flag(t.state),
+          cell(names(l.tasks), 'riskText'),
+          cell(l.notes ?? '', 'riskText'),
+        ]
+      }),
+      [
+        cell('Total', 'totalLabel'), cell('', 'totalLabel'), cell(`${lines.length} line${lines.length === 1 ? '' : 's'}`, 'totalLabel'),
+        cell(all.approved, 'totalMoney'), cell(all.committed, 'totalMoney'), cell(all.spent, 'totalMoney'), cell(all.remaining, 'totalMoney'),
+        all.share === null ? cell('', 'totalLabel') : cell(all.share, 'totalPct'),
+        cell(isFlagged(all.state) ? BUDGET_STATE_NAMES[all.state] : '', 'totalLabel'), cell('', 'totalLabel'), cell('', 'totalLabel'),
+      ],
+    ],
+  }
+}
+
 /** The plan as an Excel workbook: a task table, a Gantt chart drawn with cell colors, the RAID log and the tickets. */
 export function planWorkbook(project: Project, todayDay = today(), program?: AppState): Uint8Array {
   return buildXlsx({
@@ -325,6 +379,7 @@ export function planWorkbook(project: Project, todayDay = today(), program?: App
       ...(project.risks.length ? [risksSheet(project)] : []),
       ...(project.tickets.length ? [ticketsSheet(project)] : []),
       ...(project.stakeholders?.length ? [stakeholdersSheet(project)] : []),
+      ...(project.budget?.length ? [budgetSheet(project)] : []),
     ],
     styles: NAMES.map((n) => STYLES[n]),
   })
