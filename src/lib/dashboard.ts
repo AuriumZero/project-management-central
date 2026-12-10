@@ -1,8 +1,8 @@
 import { finishVariance } from './baseline'
 import { calendarOf } from './calendar'
 import { toDay } from './dates'
-import { byDate, isDueSoon } from './raidDates'
-import { isAwaited, orderRisks } from './riskHistory'
+import { byUrgency, isDueSoon } from './raidDates'
+import { isAwaited } from './riskHistory'
 import { scheduleHealth, statusOf } from './statusReport'
 import type { ScheduleHealth, TaskState } from './statusReport'
 import { STATUSES } from './types'
@@ -55,27 +55,28 @@ export interface Dashboard {
   /** Unfinished tasks due within the look-ahead, soonest first. */
   dueSoon: DueSoonItem[]
   tickets: TicketSummary
-  /** The biggest risks and issues, by impact times likelihood. */
+  /**
+   * The most pressing open risks and issues: overdue issues first, then those
+   * due or whose window opens soon, then the rest by impact × likelihood.
+   */
   risks: Risk[]
   /**
    * Open decisions (still to be made) and dependencies (still to arrive) in
-   * the RAID log: soonest date first (overdue first of all), then the undated
-   * ones by high impact first, decisions before dependencies, then in log order.
+   * the RAID log, ranked the same way: overdue, then due soon, then by impact.
    */
   decisions: Risk[]
   /** How many open decisions and dependencies there are in all. */
   decisionsOpen: number
   /**
    * Open risks, assumptions and issues whose date is past or within the
-   * look-ahead (decisions and dependencies have their own card), soonest first.
+   * look-ahead (decisions and dependencies have their own card): overdue first,
+   * then soonest, the more severe first on the same day.
    */
   raidDue: Risk[]
 }
 
 const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3 }
 
-const IMPACT_WEIGHT = { low: 1, medium: 2, high: 3 } as const
-const riskScore = (r: Risk) => IMPACT_WEIGHT[r.impact] * r.likelihood
 
 export function dashboard(project: Project, asOf: number, limits = { milestones: 5, tickets: 6, risks: 3, decisions: 5, raidDue: 5, lookahead: 14 }): Dashboard {
   const cal = calendarOf(project)
@@ -126,10 +127,10 @@ export function dashboard(project: Project, asOf: number, limits = { milestones:
     milestonesTotal: allMilestones.length,
     overdue,
     dueSoon,
-    risks: project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).sort((a, b) => riskScore(b) - riskScore(a)).slice(0, limits.risks),
-    decisions: byDate(orderRisks(openDecisions, 'impact'), project.tasks).slice(0, limits.decisions),
+    risks: byUrgency(project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')), asOf, project.tasks).slice(0, limits.risks),
+    decisions: byUrgency(openDecisions, asOf, project.tasks).slice(0, limits.decisions),
     decisionsOpen: openDecisions.length,
-    raidDue: byDate(project.risks.filter((r) => !isAwaited(r) && isDueSoon(r, asOf, project.tasks, limits.lookahead)), project.tasks).slice(0, limits.raidDue),
+    raidDue: byUrgency(project.risks.filter((r) => !isAwaited(r) && isDueSoon(r, asOf, project.tasks, limits.lookahead)), asOf, project.tasks, limits.lookahead).slice(0, limits.raidDue),
     tickets: {
       open: open.length,
       byStatus: STATUSES.filter(([s]) => s !== 'done').map(([status, label]) => ({ status, label, count: open.filter((k) => k.status === status).length })),

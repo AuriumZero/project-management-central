@@ -4,8 +4,8 @@ import { formatVariance } from '../lib/baseline'
 import { relativeDays } from '../lib/dashboard'
 import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { projectSummary } from '../lib/plan'
-import { isDueSoon, raidDate } from '../lib/raidDates'
-import { isAwaited, kindLabel, kindRank } from '../lib/riskHistory'
+import { compareUrgency, isDueSoon, raidTiming } from '../lib/raidDates'
+import { isAwaited, kindLabel } from '../lib/riskHistory'
 import { LINK_STATE_NAMES, nodeKey, programLinks, programName, programReport, programSlack, programSummary } from '../lib/program'
 import type { ProgramLink } from '../lib/program'
 import { ganttLayout, ROW_HEIGHT } from '../lib/schedule'
@@ -145,7 +145,6 @@ export function ProgramView({ state, dispatch, onOpenProject, onOpenTask, onRena
 }
 
 const impactPill = (r: Risk) => `pill ${r.impact === 'medium' ? 'medium' : r.impact === 'high' ? 'urgent' : 'low'}`
-const IMPACT_WEIGHT = { low: 1, medium: 2, high: 3 } as const
 
 interface DashProps {
   state: AppState
@@ -159,22 +158,15 @@ interface DashProps {
 
 function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask, onDependencies }: DashProps) {
   const attention = summary.links.filter((l) => l.state === 'late' || l.state === 'slipping' || l.state === 'no-slack')
-  const risks = state.projects
-    .flatMap((p) => p.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).map((r) => ({ p, r })))
-    .sort((a, b) => IMPACT_WEIGHT[b.r.impact] * b.r.likelihood - IMPACT_WEIGHT[a.r.impact] * a.r.likelihood)
-  // Soonest date first across every project, then the undated ones by impact.
-  const dateOf = ({ p, r }: { p: Project; r: Risk }) => raidDate(r, p.tasks)?.day ?? Infinity
-  const byDay = (a: { p: Project; r: Risk }, b: { p: Project; r: Risk }) => {
-    const x = dateOf(a)
-    const y = dateOf(b)
-    return x === y ? 0 : x < y ? -1 : 1
-  }
-  const decisions = state.projects
-    .flatMap((p) => p.risks.filter(isAwaited).map((r) => ({ p, r })))
-    .sort((a, b) => byDay(a, b) || IMPACT_WEIGHT[b.r.impact] - IMPACT_WEIGHT[a.r.impact] || kindRank(a.r.kind) - kindRank(b.r.kind))
-  const raidDue = state.projects
-    .flatMap((p) => p.risks.filter((r) => !isAwaited(r) && isDueSoon(r, asOf, p.tasks)).map((r) => ({ p, r })))
-    .sort((a, b) => byDay(a, b) || IMPACT_WEIGHT[b.r.impact] - IMPACT_WEIGHT[a.r.impact])
+  // Every card ranks across the projects by what matters soonest: overdue,
+  // then due soon, then by severity (see compareUrgency).
+  const urgency = compareUrgency(asOf)
+  const ranked = (keep: (r: Risk, p: Project) => boolean) => state.projects
+    .flatMap((p) => p.risks.filter((r) => keep(r, p)).map((r) => ({ p, r, tasks: p.tasks })))
+    .sort(urgency)
+  const risks = ranked((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue'))
+  const decisions = ranked(isAwaited)
+  const raidDue = ranked((r, p) => !isAwaited(r) && isDueSoon(r, asOf, p.tasks))
   // Opens a project's RAID log soonest date first, on decisions and dependencies or on every type.
   const openLog = (p: Project, kind: 'decision' | 'all') => { showRaidType(kind, 'due'); onOpenProject(p.id, 'risks') }
 
@@ -302,7 +294,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                 <button className="dash-row" onClick={() => onOpenProject(p.id, 'risks')}>
                   <span className="what">
                     <span className="nm"><span className="k">{p.key}</span> {r.name.trim() || 'Untitled'}</span>
-                    <small>{r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`}</small>
+                    <small>{r.kind === 'issue' ? 'Issue' : `Risk, ${r.likelihood}% likely`}{raidTiming(r, asOf, p.tasks) && <> · <DueNote risk={r} tasks={p.tasks} asOf={asOf} /></>}</small>
                   </span>
                   <span className={impactPill(r)}>{cap(r.impact)} impact</span>
                 </button>
@@ -321,7 +313,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                 <button className="dash-row" onClick={() => openLog(p, 'decision')}>
                   <span className="what">
                     <span className="nm"><span className="k">{p.key}</span> {r.name.trim() || 'Untitled'}</span>
-                    <small>{kindLabel(r.kind)} · {projectName(p)}{raidDate(r, p.tasks) && <> · <DueNote risk={r} tasks={p.tasks} asOf={asOf} /></>}</small>
+                    <small>{kindLabel(r.kind)} · {projectName(p)}{raidTiming(r, asOf, p.tasks) && <> · <DueNote risk={r} tasks={p.tasks} asOf={asOf} /></>}</small>
                   </span>
                   <span className={impactPill(r)}>{cap(r.impact)} impact</span>
                 </button>

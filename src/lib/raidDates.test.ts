@@ -88,6 +88,29 @@ describe('RAID key dates', () => {
     expect(d.raidDue.map((r) => r.id)).toEqual(['issue', 'watch'])
   })
 
+  it('ranks every dashboard card by what matters soonest, then by severity', () => {
+    const p = project([
+      risk('big', { impact: 'high', likelihood: 90 }),
+      risk('window open', { impact: 'low', likelihood: 20, due: '2026-11-01' }),
+      risk('opens soon', { impact: 'low', likelihood: 20, due: '2026-12-15' }),
+      risk('late issue', { kind: 'issue', impact: 'low', likelihood: 100, due: '2026-12-09' }),
+      risk('far', { impact: 'high', likelihood: 30, due: '2027-06-01' }),
+      risk('dec later', { kind: 'decision', impact: 'high', due: '2027-01-20' }),
+      risk('dec late', { kind: 'decision', impact: 'low', due: '2026-12-01' }),
+      risk('dep soon', { kind: 'dependency', impact: 'medium', task: 't1' }),
+      risk('dec soon', { kind: 'decision', impact: 'medium', due: '2026-12-20' }),
+      risk('dec undated', { kind: 'decision', impact: 'high' }),
+      risk('i1', { kind: 'issue', impact: 'medium', likelihood: 100, due: '2026-12-12' }),
+      risk('i2', { kind: 'issue', impact: 'high', likelihood: 100, due: '2026-12-12' }),
+    ])
+    const d = dashboard(p, asOf, { milestones: 5, tickets: 6, risks: 9, decisions: 5, raidDue: 9, lookahead: 14 })
+    // Overdue, then due soon or a window open (soonest first, the more severe first on one day), then by severity.
+    expect(d.risks.map((r) => r.id)).toEqual(['late issue', 'window open', 'i2', 'i1', 'opens soon', 'big', 'far'])
+    // On the same day a decision comes before a dependency (the dependency follows Task t1's start, Dec 20).
+    expect(d.decisions.map((r) => r.id)).toEqual(['dec late', 'dec soon', 'dep soon', 'dec later', 'dec undated'])
+    expect(d.raidDue.map((r) => r.id)).toEqual(['late issue', 'i2', 'i1', 'opens soon'])
+  })
+
   it('lists items due soon at the head of the RAID part of the status report', () => {
     const p = project([
       risk('Pick a vendor', { kind: 'decision', due: '2026-12-12' }),
