@@ -18,6 +18,8 @@ import type { Action } from '../state/reducer'
 import { Field, FormError, Modal } from './Modal'
 import { DueNote } from './RaidDate'
 import { showRaidType } from './RiskLog'
+import { BudgetBar, BudgetFlag, ProgramBudgetView } from './Budget'
+import { flagText, isFlagged, money, programBudget, refLabel, shareText } from '../lib/budget'
 
 interface ProgramViewProps {
   state: AppState
@@ -41,6 +43,7 @@ const TABS: ReadonlyArray<readonly [ProgramTab, string]> = [
   ['dashboard', 'Dashboard'],
   ['timeline', 'Timeline'],
   ['dependencies', 'Dependencies'],
+  ['budget', 'Budget'],
 ]
 
 const ZOOM_KEY = 'pmc.ui.programZoom'
@@ -134,9 +137,11 @@ export function ProgramView({ state, dispatch, onOpenProject, onOpenTask, onRena
         </div>
       </div>
       {tab === 'dashboard' ? (
-        <ProgramDashboard state={state} summary={summary} asOf={asOf} day={day} onOpenProject={onOpenProject} onOpenTask={onOpenTask} onDependencies={() => dispatch({ type: 'openProgram', view: 'dependencies' })} />
+        <ProgramDashboard state={state} summary={summary} asOf={asOf} day={day} onOpenProject={onOpenProject} onOpenTask={onOpenTask} onDependencies={() => dispatch({ type: 'openProgram', view: 'dependencies' })} onBudget={() => dispatch({ type: 'openProgram', view: 'budget' })} />
       ) : tab === 'timeline' ? (
         <ProgramTimeline state={state} zoom={zoom} critical={critical === 'on'} asOf={asOf} onOpenProject={onOpenProject} onOpenTask={onOpenTask} />
+      ) : tab === 'budget' ? (
+        <ProgramBudgetView state={state} onOpenProject={(id) => onOpenProject(id, 'budget')} />
       ) : (
         <DependencyTable state={state} links={summary.links} day={day} onOpenTask={onOpenTask} />
       )}
@@ -154,9 +159,13 @@ interface DashProps {
   onOpenProject: ProgramViewProps['onOpenProject']
   onOpenTask: ProgramViewProps['onOpenTask']
   onDependencies: () => void
+  onBudget: () => void
 }
 
-function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask, onDependencies }: DashProps) {
+function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask, onDependencies, onBudget }: DashProps) {
+  const budget = useMemo(() => programBudget(state), [state])
+  const budgetOf = new Map(budget.byProject.map((x) => [x.project.id, x.totals]))
+  const overBudget = budget.byRef.filter((g) => isFlagged(g.totals.state))
   const attention = summary.links.filter((l) => l.state === 'late' || l.state === 'slipping' || l.state === 'no-slack')
   // Every card ranks across the projects by what matters soonest: overdue,
   // then due soon, then by severity (see compareUrgency).
@@ -209,6 +218,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                 <th title="Unfinished tasks past their finish date">Past due</th><th>Open tickets</th>
                 <th title="Open risks and issues">Risks &amp; issues</th><th title="Open decisions and dependencies">Decisions &amp; deps</th>
                 <th title="Milestones it waits on from other projects / tasks in other projects waiting on it">Waits on / feeds</th>
+                <th title="Spent and committed as a share of the approved budget">Budget used</th>
               </tr>
             </thead>
             <tbody>
@@ -228,6 +238,9 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                   <td className="mono">{openRisks}</td>
                   <td className="mono">{open}</td>
                   <td className="mono">{waitsOn} / {feeds}</td>
+                  <td className={`mono${budgetOf.get(project.id)?.state === 'over' ? ' late' : ''}`}>
+                    {budgetOf.get(project.id)?.state === 'empty' ? '–' : <>{shareText(budgetOf.get(project.id)!)} <BudgetFlag state={budgetOf.get(project.id)!.state} /></>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -340,6 +353,37 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
             ))}
           </ul>
         ) : <p className="note">No risk, assumption or issue dates in the next two weeks in any project.</p>}
+      </section>
+
+      <section className="dash-card" aria-labelledby="pg-budget">
+        <header>
+          <h2 id="pg-budget">Budget{overBudget.length > 0 && <span className={`n${overBudget.some((g) => g.totals.state !== 'near') ? ' late' : ''}`}>{overBudget.length}</span>}</h2>
+          <button className="btn ghost small" onClick={onBudget}>Open budget</button>
+        </header>
+        {budget.byRef.length ? (
+          <>
+            <div className="dash-budget-head">
+              <span><b className="mono">{money(budget.totals.used)}</b> of <b className="mono">{money(budget.totals.approved)}</b> used</span>
+              <span className={budget.totals.remaining < 0 ? 'late' : ''}>{budget.totals.remaining < 0 ? `${money(-budget.totals.remaining)} over` : `${money(budget.totals.remaining)} left`} · {shareText(budget.totals)}</span>
+            </div>
+            <BudgetBar t={budget.totals} />
+            {overBudget.length ? (
+              <ul className="dash-list">
+                {overBudget.slice(0, 5).map((g) => (
+                  <li key={g.key}>
+                    <button className="dash-row" onClick={onBudget}>
+                      <span className="what">
+                        <span className="nm">{refLabel(g) || 'No number'}{g.vendors[0] && ` · ${g.vendors[0]}`}</span>
+                        <small className={g.totals.state === 'near' ? '' : 'late'}>{[...new Set(g.parts.map((x) => x.project.key))].join(', ')} · {flagText(g.totals)}</small>
+                      </span>
+                      <BudgetFlag state={g.totals.state} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="note">Every IO and PO number is within budget.</p>}
+          </>
+        ) : <p className="note">No budgets yet. Add IO and PO lines on each project's Budget tab.</p>}
       </section>
     </div>
   )
@@ -586,13 +630,15 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
   const [health, setHealth] = useState<Health>('auto')
   const [summary, setSummary] = useState(() => { try { return localStorage.getItem(PROGRAM_SUMMARY_KEY) ?? '' } catch { return '' } })
   const [details, setDetails] = useState(false)
+  const [withBudget, setWithBudget] = useState(true)
+  const hasBudget = state.projects.some((p) => p.budget?.length)
   const [raid, setRaid] = useState<Record<RiskKind, boolean>>({ risk: true, assumption: false, issue: true, decision: true, dependency: true })
   const openOf = (kind: RiskKind) => state.projects.reduce((n, p) => n + p.risks.filter((r) => r.kind === kind && !r.closed).length, 0)
   const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>
   const output = useRef<HTMLTextAreaElement>(null)
   const generated = useMemo(
-    () => programReport(state, { asOf: asOfDay, health, summary, raid: raidShown, projectReports: details, tickets: details }),
-    [state, asOfDay, health, summary, raid, details], // raidShown follows from raid and state
+    () => programReport(state, { asOf: asOfDay, health, summary, raid: raidShown, projectReports: details, tickets: details, budget: withBudget && hasBudget }),
+    [state, asOfDay, health, summary, raid, details, withBudget, hasBudget], // raidShown follows from raid and state
   )
   const [text, setText] = useState(generated)
   useEffect(() => setText(generated), [generated])
@@ -632,6 +678,9 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
           <legend>Include</legend>
           <label className="report-check" title="Adds each project's own status report, with its open tickets, after the program summary">
             <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} /> Each project's full report
+          </label>
+          <label className="report-check" title={hasBudget ? 'Budget by project, and IO/PO numbers that are over or close' : 'No project has budget lines yet'}>
+            <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
           </label>
         </fieldset>
         <fieldset className="field">

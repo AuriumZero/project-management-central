@@ -6,6 +6,7 @@ import { formatDay, toDay } from './dates'
 import { childrenOf } from './plan'
 import { byDate, isDueSoon, reportDate } from './raidDates'
 import { kindLabel, orderRisks, usesLikelihood } from './riskHistory'
+import { flagText, isFlagged, linesForTasks, money, refLabel, shareText, totals } from './budget'
 import { STATUSES } from './types'
 import type { Baseline, Project, Risk, RiskKind, Task, Ticket } from './types'
 
@@ -40,6 +41,8 @@ export interface ReportOptions {
   raid?: Partial<Record<RiskKind, boolean>>
   /** Who owns or is affected by the work in scope, from the stakeholder register. */
   stakeholders?: boolean
+  /** Budget totals and the IO/PO lines that are over or close. */
+  budget?: boolean
 }
 
 /** Parent tasks a report can be scoped to, in plan order. */
@@ -301,6 +304,14 @@ export function statusReport(project: Project, opts: ReportOptions): string {
     section('Stakeholders', items)
   }
 
+  if (opts.budget && project.budget?.length) {
+    // For a parent task, the lines that pay for it (or its subtasks), else the whole project's.
+    const inScope = new Set(tasks.map((t) => t.id))
+    const linked = parent ? linesForTasks(project, inScope) : []
+    const funding = linked.length ? linked : project.budget
+    section(linked.length ? 'Budget for this work' : 'Budget', budgetLines(funding))
+  }
+
   // The RAID log, one section per type that was asked for, open items only:
   // risks and assumptions by impact × likelihood, issues, decisions and
   // dependencies by impact.
@@ -328,4 +339,16 @@ export function statusReport(project: Project, opts: ReportOptions): string {
   }
 
   return lines.join('\n')
+}
+
+/** The budget section: one line of totals, then each IO/PO line that is over or close. */
+export function budgetLines(lines: NonNullable<Project['budget']>, label = refLabel): string[] {
+  const t = totals(lines)
+  const head = `${money(t.approved)} approved, ${money(t.spent)} spent, ${money(t.committed)} committed: ${t.remaining < 0 ? `${money(-t.remaining)} over` : `${money(t.remaining)} remaining`}${t.share === null ? '' : ` (${shareText(t)} used)`}`
+  const flagged = lines
+    .map((l) => ({ l, t: totals([l]) }))
+    .filter((x) => isFlagged(x.t.state))
+    .sort((a, b) => a.t.remaining - b.t.remaining)
+    .map(({ l, t }) => `${label(l)}${l.vendor.trim() ? ` (${l.vendor.trim()})` : ''}: ${t.state === 'over' ? 'OVER BUDGET, ' : t.state === 'near' ? 'close to budget, ' : ''}${flagText(t)}`)
+  return [head, ...flagged]
 }

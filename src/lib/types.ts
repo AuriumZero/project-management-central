@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -167,6 +167,29 @@ export interface Stakeholder {
   notes: string
 }
 
+/**
+ * One line of a project's budget, tracked against an IO (internal order) or
+ * PO (purchase order) number. When one number funds several projects, each
+ * project has its own line for its share, and the program view adds them up.
+ */
+export interface BudgetLine {
+  id: string
+  /** The IO or PO number, e.g. `PO-40218`. Lines are matched across projects by it. */
+  ref: string
+  kind: 'io' | 'po'
+  /** Vendor, supplier or what the money is for. */
+  vendor: string
+  /** The amount approved for this project on this number. */
+  approved: number
+  /** Raised but not yet invoiced or paid: open PO value, accruals. */
+  committed: number
+  /** Actuals: invoiced or paid. */
+  spent: number
+  /** Plan tasks the money pays for. A parent task covers its subtasks. */
+  tasks?: string[]
+  notes?: string
+}
+
 /** The plan as it was when you saved a baseline, to measure slippage against. */
 export interface Baseline {
   /** Set once a project keeps more than one baseline. */
@@ -204,9 +227,11 @@ export interface Project {
   savedBaselines?: Baseline[]
   /** The stakeholder register. Absent until the first one is added. */
   stakeholders?: Stakeholder[]
+  /** Budget lines by IO/PO number. Absent until the first one is added. */
+  budget?: BudgetLine[]
 }
 
-export type ProgramView = 'dashboard' | 'timeline' | 'dependencies'
+export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget'
 
 /**
  * The file as a whole is the program: every project in it belongs. The
@@ -254,5 +279,9 @@ export const RISK_KINDS: ReadonlyArray<readonly [RiskKind, string]> = [
   ['issue', 'Issue'],
   ['decision', 'Decision'],
   ['dependency', 'Dependency'],
+]
+export const BUDGET_KINDS: ReadonlyArray<readonly [BudgetLine['kind'], string]> = [
+  ['po', 'PO'],
+  ['io', 'IO'],
 ]
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month']

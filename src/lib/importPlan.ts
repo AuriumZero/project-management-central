@@ -7,16 +7,19 @@ import { addWorkdays, nextWorkday } from './calendar'
 import type { Calendar } from './calendar'
 import { fromDay, toDay, today } from './dates'
 import { parseDateText, parsePercent } from './paste'
-import { keepManualStarts, parsePredecessors } from './plan'
+import { keepManualStarts, outline, parsePredecessors } from './plan'
 import { makeId } from './storage'
 import { workStatus } from './workStatus'
-import type { Impact, Risk, RiskKind, Task } from './types'
+import type { BudgetLine, Impact, Risk, RiskKind, Task } from './types'
+import { kindOfRef, parseMoney } from './budget'
 import { readTickets, TICKET_HEADINGS } from './importTickets'
 import type { TicketField, TicketRow } from './importTickets'
 import type { SheetCell, SheetData } from './xlsxRead'
 
 type TaskField = 'name' | 'id' | 'type' | 'level' | 'wbs' | 'parent' | 'start' | 'end' | 'days' | 'progress' | 'assignee' | 'preds' | 'milestone' | 'notes' | 'status'
 type RiskField = 'name' | 'kind' | 'impact' | 'likelihood' | 'notes' | 'status' | 'closed' | 'resolution' | 'due' | 'task'
+/** `name` is the IO/PO number, so the shared heading search can require it. */
+type BudgetField = 'name' | 'kind' | 'vendor' | 'approved' | 'committed' | 'spent' | 'tasks' | 'notes'
 
 /**
  * Accepted headings for each column, compared without case, spaces or
@@ -53,6 +56,17 @@ const RISK_HEADINGS: [RiskField, string[]][] = [
   ['resolution', ['resolution', 'outcome', 'closurenote', 'howresolved']],
   ['due', ['keydate', 'date', 'due', 'duedate', 'targetdate', 'deadline', 'decideby', 'neededby', 'resolveby', 'watchfrom', 'checkby', 'by']],
   ['task', ['waitingtask', 'neededfor', 'fortask', 'blockedtask', 'linkedtask', 'task', 'taskid']],
+]
+
+const BUDGET_HEADINGS: [BudgetField, string[]][] = [
+  ['name', ['iopo', 'iopono', 'ioponumber', 'ponumber', 'pono', 'ionumber', 'iono', 'po', 'io', 'purchaseorder', 'purchaseordernumber', 'internalorder', 'internalordernumber', 'ordernumber', 'order', 'costcode', 'reference', 'ref']],
+  ['kind', ['type', 'ordertype', 'kind']],
+  ['vendor', ['vendordescription', 'vendor', 'supplier', 'vendorname', 'suppliername', 'payee', 'description', 'item', 'name']],
+  ['approved', ['approved', 'approvedamount', 'approvedbudget', 'budget', 'budgetamount', 'povalue', 'ordervalue', 'amount', 'value', 'total', 'authorized', 'authorised']],
+  ['committed', ['committed', 'commitment', 'commitments', 'openpo', 'openamount', 'open', 'encumbered', 'reserved', 'accrued', 'accruals']],
+  ['spent', ['spent', 'spend', 'actual', 'actuals', 'actualspend', 'invoiced', 'paid', 'expended']],
+  ['tasks', ['paysfor', 'linkedtasks', 'tasks', 'task', 'fortask']],
+  ['notes', ['notes', 'note', 'comments', 'comment', 'details']],
 ]
 
 /** `% Complete` → `percentcomplete`; a note in brackets such as `Impact (1-5)` is dropped. */
@@ -94,16 +108,20 @@ export interface ImportResult {
   risks: Risk[]
   /** Tickets as read, not yet tied to tasks: see `linkTickets`. */
   tickets: TicketRow[]
+  /** Budget lines by IO/PO number, tied to tasks read from the same file. */
+  budget: BudgetLine[]
   /** Task ID numbers in the file, for tickets that refer to tasks by number. */
   taskIdByNum: Map<number, string>
   /** Sheets the tasks, risks and tickets came from. */
   taskSheet?: string
   riskSheet?: string
   ticketSheet?: string
+  budgetSheet?: string
   /** Column headings that were used, as written in the file. */
   taskColumns: string[]
   riskColumns: string[]
   ticketColumns: string[]
+  budgetColumns: string[]
   /** The project row of a file exported from this app, when there is one. */
   project?: { name: string; description: string }
   /** Problems with individual cells that were skipped. */
@@ -111,22 +129,31 @@ export interface ImportResult {
 }
 
 /**
- * Finds a sheet of tasks and a sheet of risks (they can be the same sheet in
- * neither case) and reads them. Tasks with predecessors keep their dates from
+ * Finds a sheet of tasks, a sheet of risks, tickets and a budget, and reads
+ * them. `existing` is the plan budget lines link to when the file has none. Tasks with predecessors keep their dates from
  * the file as "start no earlier than", so the import doesn't move anything.
  */
-export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()): ImportResult {
-  const result: ImportResult = { tasks: [], risks: [], tickets: [], taskIdByNum: new Map(), taskColumns: [], riskColumns: [], ticketColumns: [], warnings: [] }
+export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today(), existing: Task[] = []): ImportResult {
+  const result: ImportResult = { tasks: [], risks: [], tickets: [], budget: [], taskIdByNum: new Map(), taskColumns: [], riskColumns: [], ticketColumns: [], budgetColumns: [], warnings: [] }
+
+  // Budget: a sheet with an IO/PO number and an amount column that isn't a
+  // plan (no start date). One named for the budget wins.
+  const budgetSheets = sheets
+    .map((sheet) => ({ sheet, header: findHeader(sheet, BUDGET_HEADINGS), plan: findHeader(sheet, TASK_HEADINGS) }))
+    .filter((s): s is { sheet: SheetData; header: Header<BudgetField>; plan: Header<TaskField> | null } =>
+      !!s.header && (['approved', 'committed', 'spent'] as const).some((f) => s.header!.cols.has(f)) && !s.plan?.cols.has('start'))
+  const budgety = budgetSheets.sort((a, b) => Number(/budget|finance|cost/i.test(b.sheet.name)) - Number(/budget|finance|cost/i.test(a.sheet.name)) || b.header.cols.size - a.header.cols.size)[0]
+  const others = sheets.filter((sheet) => sheet !== budgety?.sheet)
 
   // Risks: a sheet with a name and an impact or likelihood column.
-  const riskSheets = sheets
+  const riskSheets = others
     .map((sheet) => ({ sheet, header: findHeader(sheet, RISK_HEADINGS) }))
     .filter((s): s is { sheet: SheetData; header: Header<RiskField> } => !!s.header && (s.header.cols.has('impact') || s.header.cols.has('likelihood')))
   const risky = riskSheets.sort((a, b) => b.header.cols.size - a.header.cols.size)[0]
 
   // Tickets: a sheet with a title and a status or priority column that isn't a
   // plan (no start date), or one named for tickets.
-  const ticketSheets = sheets
+  const ticketSheets = others
     .filter((sheet) => sheet !== risky?.sheet)
     .map((sheet) => ({ sheet, header: findHeader(sheet, TICKET_HEADINGS), plan: findHeader(sheet, TASK_HEADINGS) }))
     .filter((s): s is { sheet: SheetData; header: Header<TicketField>; plan: Header<TaskField> | null } =>
@@ -134,7 +161,7 @@ export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()
   const tickety = ticketSheets.sort((a, b) => Number(/ticket/i.test(b.sheet.name)) - Number(/ticket/i.test(a.sheet.name)) || b.header.cols.size - a.header.cols.size)[0]
 
   // Tasks: the sheet (other than the risks' and tickets') with the most recognised columns.
-  const taskSheets = sheets
+  const taskSheets = others
     .filter((sheet) => sheet !== risky?.sheet && sheet !== tickety?.sheet)
     .map((sheet) => ({ sheet, header: findHeader(sheet, TASK_HEADINGS) }))
     .filter((s): s is { sheet: SheetData; header: Header<TaskField> } => !!s.header)
@@ -155,7 +182,66 @@ export function readPlan(sheets: SheetData[], week: Calendar, todayDay = today()
     result.riskColumns = [...risky.header.labels.values()]
     result.risks = readRisks(risky.sheet, risky.header, result)
   }
+  if (budgety) {
+    result.budgetSheet = budgety.sheet.name
+    result.budgetColumns = [...budgety.header.labels.values()]
+    // Without a plan in the file, budget lines link to the project's own tasks.
+    const plan = result.tasks.length || !existing.length
+      ? result
+      : { tasks: existing, taskIdByNum: new Map(outline(existing).map((r) => [r.num, r.task.id])), warnings: result.warnings }
+    result.budget = readBudget(budgety.sheet, budgety.header, plan)
+  }
   return result
+}
+
+/**
+ * Budget lines, one per row with an IO/PO number. A total row is skipped.
+ * Amounts can be numbers or text such as `$12,500.00` or `(1,200)`; one that
+ * can't be read counts as 0 with a warning.
+ */
+function readBudget(sheet: SheetData, header: Header<BudgetField>, result: Pick<ImportResult, 'tasks' | 'taskIdByNum' | 'warnings'>): BudgetLine[] {
+  const at = (cells: (SheetCell | undefined)[], field: BudgetField) => {
+    const col = header.cols.get(field)
+    return col === undefined ? undefined : cells[col]
+  }
+  // Linked tasks as `3 Visual design` (the export), an ID number, or a name; one per line or separated by ; or ,.
+  const taskOf = (text: string) => {
+    const m = /^(\d+)\b\s*(.*)$/.exec(text)
+    const byNum = m ? result.taskIdByNum.get(Number(m[1])) : undefined
+    if (byNum) return byNum
+    const name = (m ? m[2] : text).trim().toLowerCase()
+    return result.tasks.find((t) => t.name.trim().toLowerCase() === name)?.id
+  }
+  const lines: BudgetLine[] = []
+  for (let r = header.row + 1; r < sheet.rows.length; r++) {
+    const cells = sheet.rows[r] ?? []
+    const ref = at(cells, 'name')?.text.trim() ?? ''
+    if (!ref || /^(grand )?totals?\b/i.test(ref)) continue
+    const amount = (field: BudgetField) => {
+      const c = at(cells, field)
+      if (!c || !c.text.trim()) return 0
+      const n = c.num ?? parseMoney(c.text)
+      if (n === null) {
+        result.warnings.push(`Row ${r + 1}, ${ref}: ${header.labels.get(field)} “${c.text}” isn't an amount, so it's 0.`)
+        return 0
+      }
+      return Math.round(n * 100) / 100
+    }
+    const tasks = [...new Set((at(cells, 'tasks')?.text ?? '').split(/\n|;|,(?!\d)/).map((x) => x.trim()).filter(Boolean).map(taskOf).filter((id): id is string => !!id))]
+    const notes = at(cells, 'notes')?.text.trim()
+    lines.push({
+      id: makeId(),
+      ref,
+      kind: kindOfRef(at(cells, 'kind')?.text ?? '', ref),
+      vendor: at(cells, 'vendor')?.text.trim() ?? '',
+      approved: amount('approved'),
+      committed: amount('committed'),
+      spent: amount('spent'),
+      ...(tasks.length ? { tasks } : {}),
+      ...(notes ? { notes } : {}),
+    })
+  }
+  return lines
 }
 
 const serialToDay = (serial: number) => Math.round(serial) - 25569

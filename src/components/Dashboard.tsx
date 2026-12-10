@@ -6,6 +6,8 @@ import { HEALTH_NAMES } from '../lib/statusReport'
 import { raidTiming } from '../lib/raidDates'
 import { isAwaited, kindLabel } from '../lib/riskHistory'
 import { DueNote } from './RaidDate'
+import { BudgetBar, BudgetFlag } from './Budget'
+import { flaggedLines, flagText, money, projectBudget, refLabel, shareText } from '../lib/budget'
 import { showRaidType } from './RiskLog'
 import type { Project, Task, Ticket, View } from '../lib/types'
 
@@ -35,6 +37,8 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
   const openByDate = () => { showRaidType('all', 'due'); onView('risks') }
   const lateRaid = d.raidDue.some((r) => (raidTiming(r, asOf, project.tasks)?.state === 'overdue'))
   const openRisks = project.risks.filter((r) => !r.closed && (r.kind === 'risk' || r.kind === 'issue')).length
+  const budget = useMemo(() => projectBudget(project), [project])
+  const overBudget = useMemo(() => flaggedLines(project), [project])
   const year = new Date(asOf * 86_400_000).getUTCFullYear()
   const day = (n: number) => formatDay(n, new Date(n * 86_400_000).getUTCFullYear() === year
     ? { month: 'short', day: 'numeric' }
@@ -287,6 +291,39 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
           <p className="note">{project.risks.some((r) => !r.closed && r.due && !isAwaited(r))
             ? 'No risk, assumption or issue dates in the next two weeks.'
             : 'Give risks, assumptions and issues a date in the RAID log (watch from, check by, resolve by) to see what comes up.'}</p>
+        )}
+      </section>
+
+      <section className="dash-card" aria-labelledby="dash-budget">
+        <header>
+          <h2 id="dash-budget">Budget{overBudget.length > 0 && <span className={`n${overBudget.some((x) => x.totals.state !== 'near') ? ' late' : ''}`}>{overBudget.length}</span>}</h2>
+          <button className="btn ghost small" onClick={() => onView('budget')}>Open budget</button>
+        </header>
+        {budget.lines.length ? (
+          <>
+            <div className="dash-budget-head">
+              <span><b className="mono">{money(budget.totals.used)}</b> of <b className="mono">{money(budget.totals.approved)}</b> used</span>
+              <span className={budget.totals.remaining < 0 ? 'late' : ''}>{budget.totals.remaining < 0 ? `${money(-budget.totals.remaining)} over` : `${money(budget.totals.remaining)} left`} · {shareText(budget.totals)}</span>
+            </div>
+            <BudgetBar t={budget.totals} />
+            {overBudget.length ? (
+              <ul className="dash-list">
+                {overBudget.slice(0, 4).map(({ line, totals: t }) => (
+                  <li key={line.id}>
+                    <button className="dash-row" onClick={() => onView('budget')}>
+                      <span className="what">
+                        <span className="nm">{refLabel(line) || 'No number'}{line.vendor.trim() && ` · ${line.vendor.trim()}`}</span>
+                        <small className={t.state === 'near' ? '' : 'late'}>{flagText(t)[0].toUpperCase() + flagText(t).slice(1)}</small>
+                      </span>
+                      <BudgetFlag state={t.state} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="note">Every IO and PO line is within budget.</p>}
+          </>
+        ) : (
+          <p className="note">No budget yet. Add the IO and PO numbers this project is funded from on the Budget tab.</p>
         )}
       </section>
     </div>

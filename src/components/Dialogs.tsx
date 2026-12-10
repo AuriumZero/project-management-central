@@ -397,13 +397,14 @@ interface ImportDialogProps extends DialogBase {
 
 /** Shows what was found in a spreadsheet, then adds it to a new project or the open one. */
 export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toast }: ImportDialogProps) {
-  const preview = readPlan(sheets, 'weekdays')
-  // A file of only tickets most likely belongs to the plan that's open.
-  const [target, setTarget] = useState<'new' | 'current'>(project && preview.tickets.length && !preview.tasks.length ? 'current' : 'new')
+  const preview = readPlan(sheets, 'weekdays', undefined, project?.tasks)
+  // A file of only tickets or budget lines most likely belongs to the plan that's open.
+  const [target, setTarget] = useState<'new' | 'current'>(project && (preview.tickets.length || preview.budget.length) && !preview.tasks.length ? 'current' : 'new')
   const [name, setName] = useState(preview.project?.name ?? nameFromFile(fileName))
   const nTasks = preview.tasks.length
   const nRisks = preview.risks.length
   const nTickets = preview.tickets.length
+  const nBudget = preview.budget.length
   const planTasks = target === 'current' && project ? project.tasks : []
   const links = linkTickets(preview.tickets, preview.tasks, preview.taskIdByNum, planTasks)
   const nLinked = links.tickets.filter((t) => t.taskId).length
@@ -419,16 +420,16 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
       week = 'weekdays'
     }
     // Read again for the project's working week, so durations count the same days.
-    const read = readPlan(sheets, week)
+    const read = readPlan(sheets, week, undefined, planTasks)
     const { tickets } = linkTickets(read.tickets, read.tasks, read.taskIdByNum, planTasks)
-    const view = read.tasks.length ? 'gantt' : read.risks.length ? 'risks' : 'board'
-    actions.push({ type: 'importItems', tasks: read.tasks, risks: read.risks, tickets }, { type: 'setView', view })
+    const view = read.tasks.length ? 'gantt' : read.risks.length ? 'risks' : read.tickets.length ? 'board' : 'budget'
+    actions.push({ type: 'importItems', tasks: read.tasks, risks: read.risks, tickets, budget: read.budget }, { type: 'setView', view })
     dispatch({ type: 'batch', actions })
     onClose()
-    toast(`Imported ${[nTasks && count(nTasks, 'task'), nRisks && count(nRisks, 'RAID item'), nTickets && count(nTickets, 'ticket')].filter(Boolean).join(', ')}`)
+    toast(`Imported ${[nTasks && count(nTasks, 'task'), nRisks && count(nRisks, 'RAID item'), nTickets && count(nTickets, 'ticket'), nBudget && count(nBudget, 'budget line')].filter(Boolean).join(', ')}`)
   }
 
-  const found = nTasks + nRisks + nTickets > 0
+  const found = nTasks + nRisks + nTickets + nBudget > 0
   return (
     <Modal
       title="Import from Excel"
@@ -446,11 +447,13 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
               nTasks && `${count(nTasks, 'task')} on the “${preview.taskSheet}” sheet`,
               nRisks && `${count(nRisks, 'RAID item')} on the “${preview.riskSheet}” sheet`,
               nTickets && `${count(nTickets, 'ticket')} on the “${preview.ticketSheet}” sheet`,
+              nBudget && `${count(nBudget, 'budget line')} on the “${preview.budgetSheet}” sheet`,
             ].filter(Boolean).join(', ')} in <b>{fileName}</b>.
           </p>
           {nTasks > 0 && <p className="note">Task columns used: {preview.taskColumns.join(', ')}.</p>}
           {nRisks > 0 && <p className="note">Risk columns used: {preview.riskColumns.join(', ')}.</p>}
           {nTickets > 0 && <p className="note">Ticket columns used: {preview.ticketColumns.join(', ')}.</p>}
+          {nBudget > 0 && <p className="note">Budget columns used: {preview.budgetColumns.join(', ')}. Lines with the same IO/PO number in other projects add up in the program view.</p>}
           {nTickets > 0 && (hasRefs ? (
             <div className={`note${links.unmatched.length ? ' warn' : ''}`} data-testid="ticket-links">
               <p>{nLinked} of {count(nTickets, 'ticket')} will be linked to {target === 'current' && project && !nTasks ? `tasks in “${project.name}”` : 'plan tasks'}.</p>
@@ -493,6 +496,7 @@ export function ImportDialog({ fileName, sheets, project, dispatch, onClose, toa
             The first rows of a sheet need column headings. For tasks, use Task (or Name) plus any of Start, Finish, Days,
             % Complete, Assignee, Predecessors and Notes. For the RAID log, use Item (or Risk) plus Impact or Likelihood, and optionally Type (Risk, Assumption, Issue, Decision or Dependency) and Notes.
             For tickets, use Title plus Status or Priority, and optionally Type, Due, Description and Deliverable (the plan task each ticket belongs to).
+            For the budget, use an IO/PO number column plus any of Approved, Committed and Spent, and optionally Type (IO or PO), Vendor, Pays for (task names or IDs) and Notes.
             A file exported from this app works as a template.
           </p>
         </>

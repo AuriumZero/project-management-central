@@ -7,7 +7,8 @@ import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import { linkProgram } from '../lib/program'
 import { keepLinks } from '../lib/stakeholders'
-import type { AppState, Baseline, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import { keepBudgetLinks } from '../lib/budget'
+import type { AppState, Baseline, BudgetLine, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -48,6 +49,9 @@ export type Action =
   /** Adds a stakeholder, or replaces the one with the same id. */
   | { type: 'saveStakeholder'; stakeholder: Stakeholder }
   | { type: 'deleteStakeholder'; id: string }
+  /** Adds a budget line, or replaces the one with the same id. */
+  | { type: 'saveBudgetLine'; line: BudgetLine }
+  | { type: 'deleteBudgetLine'; id: string }
   | { type: 'saveTicket'; ticket: Ticket }
   | { type: 'setTicketStatus'; id: string; status: Status }
   | { type: 'deleteTicket'; id: string }
@@ -65,7 +69,7 @@ export type Action =
   | { type: 'deleteSavedBaseline'; id: string }
   | { type: 'replaceAll'; state: AppState }
   /** Adds tasks and risks read from a spreadsheet to the end of the current project. */
-  | { type: 'importItems'; tasks: Task[]; risks: Risk[]; tickets?: Omit<Ticket, 'num'>[] }
+  | { type: 'importItems'; tasks: Task[]; risks: Risk[]; tickets?: Omit<Ticket, 'num'>[]; budget?: BudgetLine[] }
   /** Several changes as one step, so a paste is undone in one go. */
   | { type: 'batch'; actions: Action[] }
 
@@ -363,6 +367,7 @@ function apply(state: AppState, action: Action): AppState {
           tasks: schedule(p.tasks.filter((t) => !gone.has(t.id)).map((t) => ({ ...t, deps: t.deps.filter((d) => !gone.has(d.id)) })), calendarOf(p)),
           tickets: p.tickets.map((t) => (gone.has(t.taskId) ? { ...t, taskId: '' } : t)),
           ...(p.stakeholders ? { stakeholders: p.stakeholders.map((s) => keepLinks(s, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
+          ...(p.budget ? { budget: p.budget.map((l) => keepBudgetLinks(l, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
         }
       })
 
@@ -378,6 +383,20 @@ function apply(state: AppState, action: Action): AppState {
       return withCurrent(state, (p) => {
         if (!p.stakeholders?.some((s) => s.id === action.id)) return p
         return { ...p, stakeholders: p.stakeholders.filter((s) => s.id !== action.id) }
+      })
+
+    case 'saveBudgetLine':
+      return withCurrent(state, (p) => {
+        const line = keepBudgetLinks(action.line, new Set(p.tasks.map((t) => t.id)))
+        const list = p.budget ?? []
+        const budget = list.some((x) => x.id === line.id) ? list.map((x) => (x.id === line.id ? line : x)) : [...list, line]
+        return { ...p, budget }
+      })
+
+    case 'deleteBudgetLine':
+      return withCurrent(state, (p) => {
+        if (!p.budget?.some((l) => l.id === action.id)) return p
+        return { ...p, budget: p.budget.filter((l) => l.id !== action.id) }
       })
 
     case 'unpinTask':
@@ -499,6 +518,7 @@ function apply(state: AppState, action: Action): AppState {
         // is kept as in the file; tickets drive it from their next change.
         tickets: [...p.tickets, ...(action.tickets ?? []).map((t, i) => ({ ...t, num: p.seq + i + 1 }))],
         seq: p.seq + (action.tickets?.length ?? 0),
+        ...(action.budget?.length ? { budget: [...(p.budget ?? []), ...action.budget] } : {}),
       }))
 
     case 'batch':

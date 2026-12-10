@@ -573,3 +573,53 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .due-note { color: var(--muted) }
 .due-note.soon, .due-note.live { color: var(--p-high); font-weight: 600 }
 .due-note.overdue { color: var(--crit); font-weight: 600 }
+
+/* Budget */
+.budget-bar { position: relative; display: flex; height: 8px; min-width: 60px; flex: 1; border-radius: 4px; overflow: hidden; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line) }
+.budget-bar i { display: block; height: 100% }
+.budget-bar .spent { background: var(--bar) }
+.budget-bar .committed { background: color-mix(in srgb, var(--bar) 45%, transparent) }
+.budget-bar.near .spent { background: var(--p-high) } .budget-bar.near .committed { background: color-mix(in srgb, var(--p-high) 40%, transparent) }
+.budget-bar.over .spent, .budget-bar.unfunded .spent { background: var(--crit) } .budget-bar.over .committed, .budget-bar.unfunded .committed { background: color-mix(in srgb, var(--crit) 40%, transparent) }
+.budget-bar .limit { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--fg) }
+.budget-flag.over, .budget-flag.unfunded { color: var(--crit); background: var(--crit-soft) }
+.budget-flag.near { color: var(--p-high); background: color-mix(in srgb, var(--p-high) 14%, transparent) }
+.budget-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: var(--r); padding: 14px 16px; margin-bottom: 12px }
+.budget-summary.near { border-left-color: var(--p-high) } .budget-summary.over, .budget-summary.unfunded { border-left-color: var(--crit) } .budget-summary.empty { border-left-color: var(--line) }
+.budget-summary .late { color: var(--crit) }
+.budget-summary-bar { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 220px }
+.budget-summary-bar .budget-bar { height: 12px; border-radius: 6px; flex: none }
+.budget-legend { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12px; color: var(--muted) }
+.budget-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-left: 8px }
+.budget-legend i:first-child { margin-left: 0 }
+.budget-legend .spent { background: var(--bar) } .budget-legend .committed { background: color-mix(in srgb, var(--bar) 45%, transparent) } .budget-legend .left { background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line) }
+.budget-verdict { margin: 0; flex-basis: 100%; color: var(--muted); font-size: 13px }
+.budget-verdict.over, .budget-verdict.unfunded { color: var(--crit) } .budget-verdict.near { color: var(--p-high) }
+.budget-wrap { overflow-x: auto }
+.budget-table { width: 100%; min-width: 980px; table-layout: auto }
+.budget-table td { padding: 9px 8px; font-size: 13px }
+.budget-table .b-num { text-align: right; white-space: nowrap }
+.budget-table th.b-num { text-align: right }
+.budget-table .b-ref { white-space: nowrap; min-width: 120px }
+.budget-table .b-kind { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: normal }
+.budget-table .b-used { min-width: 170px }
+.budget-table .b-used-row { display: flex; align-items: center; gap: 8px }
+.budget-table .b-used-row .mono { font-size: 12px; min-width: 36px; text-align: right }
+.budget-table .b-flag-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 12px; color: var(--muted) }
+.budget-table tr.b-flagged.over .b-flag-row, .budget-table tr.b-flagged.unfunded .b-flag-row { color: var(--crit) }
+.budget-table .late { color: var(--crit) }
+.budget-table tfoot th, .budget-table tfoot td { padding: 10px 8px; font-weight: 600; background: var(--sunk); border-bottom: 0; text-align: left; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--fg) }
+.budget-table tfoot .b-num { text-align: right }
+.budget-table .b-lines { text-align: center }
+.budget-table .b-projects { white-space: nowrap }
+.budget-table .b-projects .link-btn + .link-btn { margin-left: 8px }
+.budget-table tr.b-part td { background: color-mix(in srgb, var(--sunk) 55%, transparent); font-size: 12.5px; padding-top: 6px; padding-bottom: 6px }
+.budget-table .sh-name { white-space: nowrap }
+.program-budget { display: flex; flex-direction: column; gap: 14px }
+.program-budget .budget-summary { margin-bottom: 0 }
+.program-budget-table { min-width: 860px }
+.dash-budget-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted) }
+.dash-budget-head b { color: var(--fg); font-weight: 600 }
+.dash-card > .budget-bar { flex: none; height: 10px; border-radius: 5px }
+.budget-preview { margin: 0; align-self: end; padding-bottom: 8px }
+.budget-preview.over, .budget-preview.unfunded { color: var(--crit) } .budget-preview.near { color: var(--p-high) }
