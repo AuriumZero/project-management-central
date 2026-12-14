@@ -6,6 +6,8 @@ A personal project planner with a Gantt chart and a ticket board, built with Rea
 
 **[Live demo](https://auriumzero.github.io/project-management-central/?demo)**: opens a sample program of three linked projects with every feature filled in, no setup needed. The demo keeps its changes in that browser tab only, apart from your own projects. ([Open the app without the demo](https://auriumzero.github.io/project-management-central/).)
 
+![A tour of the demo program: program dashboard, timeline, Gantt chart with critical path, RAID log, earned value, change requests and the status report](docs/demo.gif)
+
 ![Dashboard view](docs/dashboard.png)
 ![Gantt chart view](docs/gantt.png)
 ![Ticket board view](docs/board.png)
@@ -79,6 +81,7 @@ npm run build      # production build in dist/
 npm run build:offline  # one self-contained HTML file in dist-offline/
 npx playwright install chromium  # once, for the browser tests
 npm run test:e2e   # browser tests against the build (run npm run build first)
+npm run record:gif # re-record docs/demo.gif from the demo (preview server running, ffmpeg installed)
 ```
 
 ## Offline copy
