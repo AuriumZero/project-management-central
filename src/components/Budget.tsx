@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Dispatch } from 'react'
-import { flagText, verdict, isFlagged, money, parseMoney, programBudget, projectBudget, refKey, shareText, totals } from '../lib/budget'
+import { flagText, invoicedText, verdict, isFlagged, isNoted, money, parseMoney, programBudget, projectBudget, refKey, shareText, totals } from '../lib/budget'
 import type { BudgetState, BudgetTotals } from '../lib/budget'
 import { formatDay, toDay } from '../lib/dates'
 import { outline } from '../lib/plan'
@@ -36,10 +36,24 @@ export function BudgetBar({ t, label }: { t: BudgetTotals; label?: string }) {
   )
 }
 
-/** A small flag for lines that need attention. */
+const FLAG_NAMES: Partial<Record<BudgetState, string>> = { over: 'Over', unfunded: 'Unfunded', full: 'Fully committed', near: 'Close' }
+
+/** A small flag: red for lines that need attention, neutral for fully committed or close. */
 export function BudgetFlag({ state }: { state: BudgetState }) {
-  if (!isFlagged(state)) return null
-  return <span className={`flag budget-flag ${state}`}>{state === 'over' ? 'Over' : state === 'near' ? 'Close' : 'Unfunded'}</span>
+  if (!isFlagged(state) && !isNoted(state)) return null
+  return <span className={`flag budget-flag ${state}`}>{FLAG_NAMES[state]}</span>
+}
+
+/** The Used cell: bar and share, `40% invoiced`, and a flag with a few words when there is one. */
+function UsedCell({ t }: { t: BudgetTotals }) {
+  return <>
+    <span className="b-used-row">
+      <BudgetBar t={t} />
+      <span className="mono">{shareText(t)}</span>
+    </span>
+    {t.invoiced !== null && <span className="b-invoiced note">{invoicedText(t)}</span>}
+    {(isFlagged(t.state) || isNoted(t.state)) && <span className="b-flag-row"><BudgetFlag state={t.state} />{t.state !== 'full' && ` ${flagText(t)}`}</span>}
+  </>
 }
 
 /** Approved, committed, spent and left, side by side. */
@@ -47,7 +61,7 @@ export function BudgetFigures({ t }: { t: BudgetTotals }) {
   return (
     <dl className="dash-figures budget-figures">
       <div><dt>Approved</dt><dd>{money(t.approved)}</dd></div>
-      <div><dt>Spent</dt><dd>{money(t.spent)}</dd></div>
+      <div><dt>Spent</dt><dd>{money(t.spent)}{t.invoiced !== null && <small>{invoicedText(t)}</small>}</dd></div>
       <div><dt>Committed</dt><dd>{money(t.committed)}</dd></div>
       <div>
         <dt>{t.remaining < 0 ? 'Over by' : 'Remaining'}</dt>
@@ -161,7 +175,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
       <div className="filters" role="search" aria-label="Budget filters">
         <input className="input filter" type="search" placeholder="Filter lines" aria-label="Filter budget lines" value={query} onChange={(e) => setQuery(e.target.value)} />
         <label className="report-check">
-          <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Only over or close
+          <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Only over budget
         </label>
         {(q || flaggedOnly) && <button className="btn ghost small" onClick={() => { setQuery(''); setFlaggedOnly(false) }}>Clear filters</button>}
         {dispatch && <span className="note b-hint">Click an amount to change it, or Edit for every field.</span>}
@@ -200,13 +214,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
                   <td className="b-num mono">{amountCell(line, 'committed')}</td>
                   <td className="b-num mono">{amountCell(line, 'spent')}</td>
                   <td className={`b-num mono${t.remaining < 0 ? ' late' : ''}`}>{money(t.remaining)}</td>
-                  <td className="b-used">
-                    <span className="b-used-row">
-                      <BudgetBar t={t} />
-                      <span className="mono">{shareText(t)}</span>
-                    </span>
-                    {isFlagged(t.state) && <span className="b-flag-row"><BudgetFlag state={t.state} /> {flagText(t)}</span>}
-                  </td>
+                  <td className="b-used"><UsedCell t={t} /></td>
                   <td className="b-tasks">
                     {line.tasks?.length
                       ? <ul className="sh-items">{line.tasks.map((id) => <li key={id} className="sh-item"><span className="sh-item-name">{taskName.get(id)}</span></li>)}</ul>
@@ -230,7 +238,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
                 <td className="b-num mono">{money(shownTotals.committed)}</td>
                 <td className="b-num mono">{money(shownTotals.spent)}</td>
                 <td className={`b-num mono${shownTotals.remaining < 0 ? ' late' : ''}`}>{money(shownTotals.remaining)}</td>
-                <td className="b-used"><span className="b-used-row"><BudgetBar t={shownTotals} /><span className="mono">{shareText(shownTotals)}</span></span></td>
+                <td className="b-used"><UsedCell t={shownTotals} /></td>
                 <td colSpan={2} />
               </tr>
             </tfoot>
@@ -421,10 +429,7 @@ export function ProgramBudgetView({ state, onOpenProject, asOf = today() }: Prog
     <td className="b-num mono">{money(t.committed)}</td>
     <td className="b-num mono">{money(t.spent)}</td>
     <td className={`b-num mono${t.remaining < 0 ? ' late' : ''}`}>{money(t.remaining)}</td>
-    <td className="b-used">
-      <span className="b-used-row"><BudgetBar t={t} /><span className="mono">{shareText(t)}</span></span>
-      {isFlagged(t.state) && <span className="b-flag-row"><BudgetFlag state={t.state} /> {flagText(t)}</span>}
-    </td>
+    <td className="b-used"><UsedCell t={t} /></td>
   </>
   const head = <>
     <th className="b-num">Approved</th>

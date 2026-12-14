@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flaggedLines, flagText, kindOfRef, refLabel, verdict, money, parseMoney, programBudget, refKey, shortMoney, totals } from './budget'
+import { flaggedLines, flagText, isFlagged, isNoted, kindOfRef, refLabel, verdict, money, parseMoney, programBudget, refKey, shortMoney, totals } from './budget'
 import { toDay } from './dates'
 import { programReport } from './program'
 import { parseBackup, seedState } from './storage'
@@ -17,9 +17,17 @@ describe('totals', () => {
     expect(t).toMatchObject({ approved: 10000, committed: 2000, spent: 3000, used: 5000, remaining: 5000, share: 0.5, state: 'ok' })
   })
 
-  it('flags lines at 90% or more as close, and past 100% as over', () => {
+  it('notes lines at 90% or more as close and at 100% as fully committed, and flags past 100% as over', () => {
     expect(totals([line('PO-1', 10000, 4000, 5000)]).state).toBe('near')
-    expect(totals([line('PO-1', 10000, 5000, 5000)]).state).toBe('near')
+    expect(isFlagged('near')).toBe(false)
+    // Raising a PO for the whole approved amount is the plan, not a warning.
+    const full = totals([line('PO-1', 10000, 6000, 4000)])
+    expect(full.state).toBe('full')
+    expect(isFlagged(full.state)).toBe(false)
+    expect(isNoted(full.state)).toBe(true)
+    expect(full.invoiced).toBe(0.4)
+    expect(flagText(full)).toBe('fully committed, 40% invoiced')
+    expect(totals([line('PO-1', 10000, 10000, 0)]).state).toBe('full')
     expect(totals([line('PO-1', 10000, 5000, 5001)]).state).toBe('over')
     expect(totals([line('PO-1', 10000, 5000, 5001)]).remaining).toBe(-1)
   })
@@ -72,8 +80,9 @@ describe('refLabel and verdict', () => {
 
   it('says how a line stands', () => {
     expect(verdict(totals([line('A', 1000, 0, 1100)]))).toBe('Over budget by $100.')
-    expect(verdict(totals([line('A', 1000, 0, 950)]))).toBe('Close to budget: $50 left (95% used).')
-    expect(verdict(totals([line('A', 1000, 0, 100)]))).toBe('Within budget: $900 left (10% used).')
+    expect(verdict(totals([line('A', 1000, 0, 950)]))).toBe('Close to budget: $50 left (95% used), 95% invoiced.')
+    expect(verdict(totals([line('A', 1000, 1000, 0)]))).toBe('Fully committed: the whole approved amount is on order or spent, 0% invoiced.')
+    expect(verdict(totals([line('A', 1000, 0, 100)]))).toBe('Within budget: $900 left (10% used), 10% invoiced.')
   })
 })
 
@@ -87,10 +96,11 @@ describe('kindOfRef', () => {
 })
 
 describe('sample budget', () => {
-  it('has one line over and one close, worst first', () => {
+  it('flags only the line that is over; the close one is just noted', () => {
     const p = seedState(TODAY).projects[0]
     const flagged = flaggedLines(p)
-    expect(flagged.map((x) => [x.line.ref, x.totals.state])).toEqual([['PO-40251', 'over'], ['PO-40218', 'near']])
+    expect(flagged.map((x) => [x.line.ref, x.totals.state])).toEqual([['PO-40251', 'over']])
+    expect(totals(p.budget!.filter((l) => l.ref === 'PO-40218')).state).toBe('near')
     expect(flagText(flagged[0].totals)).toBe('over by $1,200')
   })
 })

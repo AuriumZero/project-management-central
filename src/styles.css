@@ -579,13 +579,13 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .budget-bar i { display: block; height: 100% }
 .budget-bar .spent { background: var(--bar) }
 .budget-bar .committed { background: color-mix(in srgb, var(--bar) 45%, transparent) }
-.budget-bar.near .spent { background: var(--p-high) } .budget-bar.near .committed { background: color-mix(in srgb, var(--p-high) 40%, transparent) }
 .budget-bar.over .spent, .budget-bar.unfunded .spent { background: var(--crit) } .budget-bar.over .committed, .budget-bar.unfunded .committed { background: color-mix(in srgb, var(--crit) 40%, transparent) }
 .budget-bar .limit { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--fg) }
 .budget-flag.over, .budget-flag.unfunded { color: var(--crit); background: var(--crit-soft) }
-.budget-flag.near { color: var(--p-high); background: color-mix(in srgb, var(--p-high) 14%, transparent) }
+.budget-flag.near, .budget-flag.full { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent) }
+.budget-table .b-invoiced { display: block; font-size: 12px }
 .budget-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: var(--r); padding: 14px 16px; margin-bottom: 12px }
-.budget-summary.near { border-left-color: var(--p-high) } .budget-summary.over, .budget-summary.unfunded { border-left-color: var(--crit) } .budget-summary.empty { border-left-color: var(--line) }
+.budget-summary.watch { border-left-color: var(--p-high) } .budget-summary.over, .budget-summary.unfunded { border-left-color: var(--crit) } .budget-summary.empty { border-left-color: var(--line) }
 .budget-summary .late { color: var(--crit) }
 .budget-summary-bar { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 220px }
 .budget-summary-bar .budget-bar { height: 12px; border-radius: 6px; flex: none }
@@ -594,7 +594,7 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .budget-legend i:first-child { margin-left: 0 }
 .budget-legend .spent { background: var(--bar) } .budget-legend .committed { background: color-mix(in srgb, var(--bar) 45%, transparent) } .budget-legend .left { background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line) }
 .budget-verdict { margin: 0; flex-basis: 100%; color: var(--muted); font-size: 13px }
-.budget-verdict.over, .budget-verdict.unfunded { color: var(--crit) } .budget-verdict.near { color: var(--p-high) }
+.budget-verdict.over, .budget-verdict.unfunded { color: var(--crit) }
 .budget-wrap { overflow-x: auto }
 .budget-table { width: 100%; min-width: 980px; table-layout: auto }
 .budget-table td { padding: 9px 8px; font-size: 13px }
@@ -625,7 +625,7 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .dash-budget-head b { color: var(--fg); font-weight: 600 }
 .dash-card > .budget-bar { flex: none; height: 10px; border-radius: 5px }
 .budget-preview { margin: 0; align-self: end; padding-bottom: 8px }
-.budget-preview.over, .budget-preview.unfunded { color: var(--crit) } .budget-preview.near { color: var(--p-high) }
+.budget-preview.over, .budget-preview.unfunded { color: var(--crit) }
 
 /* Change requests. */
 .cr-status { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; color: var(--cc); background: color-mix(in srgb, var(--cc) 14%, transparent) }

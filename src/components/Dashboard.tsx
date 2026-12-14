@@ -302,7 +302,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
 
       <section className="dash-card" aria-labelledby="dash-budget">
         <header>
-          <h2 id="dash-budget">Budget{overBudget.length > 0 && <span className={`n${overBudget.some((x) => x.totals.state !== 'near') ? ' late' : ''}`}>{overBudget.length}</span>}</h2>
+          <h2 id="dash-budget">Budget{overBudget.length > 0 && <span className="n late">{overBudget.length}</span>}</h2>
           <button className="btn ghost small" onClick={() => onView('budget')}>Open budget</button>
         </header>
         {budget.lines.length ? (
@@ -319,7 +319,7 @@ export function Dashboard({ project, onOpenTask, onOpenTicket, onView, onOverdue
                     <button className="dash-row" onClick={() => onView('budget')}>
                       <span className="what">
                         <span className="nm">{refLabel(line) || 'No number'}{line.vendor.trim() && ` · ${line.vendor.trim()}`}</span>
-                        <small className={t.state === 'near' ? '' : 'late'}>{flagText(t)[0].toUpperCase() + flagText(t).slice(1)}</small>
+                        <small className="late">{flagText(t)[0].toUpperCase() + flagText(t).slice(1)}</small>
                       </span>
                       <BudgetFlag state={t.state} />
                     </button>

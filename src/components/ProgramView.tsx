@@ -373,7 +373,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
 
       <section className="dash-card" aria-labelledby="pg-budget">
         <header>
-          <h2 id="pg-budget">Budget{overBudget.length > 0 && <span className={`n${overBudget.some((g) => g.totals.state !== 'near') ? ' late' : ''}`}>{overBudget.length}</span>}</h2>
+          <h2 id="pg-budget">Budget{overBudget.length > 0 && <span className="n late">{overBudget.length}</span>}</h2>
           <button className="btn ghost small" onClick={onBudget}>Open budget</button>
         </header>
         {budget.byRef.length ? (
@@ -390,7 +390,7 @@ function ProgramDashboard({ state, summary, asOf, day, onOpenProject, onOpenTask
                     <button className="dash-row" onClick={onBudget}>
                       <span className="what">
                         <span className="nm">{refLabel(g) || 'No number'}{g.vendors[0] && ` · ${g.vendors[0]}`}</span>
-                        <small className={g.totals.state === 'near' ? '' : 'late'}>{[...new Set(g.parts.map((x) => x.project.key))].join(', ')} · {flagText(g.totals)}</small>
+                        <small className="late">{[...new Set(g.parts.map((x) => x.project.key))].join(', ')} · {flagText(g.totals)}</small>
                       </span>
                       <BudgetFlag state={g.totals.state} />
                     </button>

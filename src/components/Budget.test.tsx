@@ -13,16 +13,18 @@ describe('Budget', () => {
     await user.click(screen.getByRole('tab', { name: 'Budget' }))
     const totals = screen.getByRole('region', { name: 'Budget totals' })
     expect(within(totals).getByText('$61,000')).toBeInTheDocument()
-    expect(within(totals).getByText('2 lines need attention.')).toBeInTheDocument()
+    expect(within(totals).getByText('1 line needs attention.')).toBeInTheDocument()
     const table = screen.getByRole('table', { name: 'Budget lines' })
     const row = (ref: string) => within(table).getByRole('button', { name: ref }).closest('tr')!
     expect(row('PO-40251')).toHaveTextContent('over by $1,200')
     expect(row('PO-40218')).toHaveTextContent('Close')
+    expect(row('PO-40218')).not.toHaveClass('b-flagged')
     expect(row('IO-7731')).not.toHaveTextContent(/Over|Close/)
-    // Only the flagged ones.
-    await user.click(screen.getByLabelText('Only over or close'))
-    expect(within(table).getAllByRole('row')).toHaveLength(4) // head, two lines, total
-    expect(within(table).getByText('Total of 2 shown')).toBeInTheDocument()
+    expect(row('IO-7731')).toHaveTextContent('45% invoiced')
+    // Only the ones over budget.
+    await user.click(screen.getByLabelText('Only over budget'))
+    expect(within(table).getAllByRole('row')).toHaveLength(3) // head, one line, total
+    expect(within(table).getByText('Total of 1 shown')).toBeInTheDocument()
   })
 
   it('adds a line and links it to a task', async () => {
@@ -46,13 +48,28 @@ describe('Budget', () => {
     expect(screen.getByRole('button', { name: 'PO-40300' }).closest('tr')).toHaveTextContent('Front end')
   })
 
-  it('shows over and close lines on the dashboard', async () => {
+  it('shows a fully committed line as a neutral status, not a warning', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedOnPlan()} />)
+    await user.click(screen.getByRole('tab', { name: 'Budget' }))
+    // Commit the rest of IO-7731's $25,000: $11,200 spent, $13,800 on order.
+    const committed = screen.getByLabelText('Committed for IO-7731')
+    await user.clear(committed)
+    await user.type(committed, '13800{Enter}')
+    const row = screen.getByRole('button', { name: 'IO-7731' }).closest('tr')!
+    expect(row).toHaveTextContent('Fully committed')
+    expect(row).toHaveTextContent('45% invoiced')
+    expect(row).not.toHaveClass('b-flagged')
+    expect(screen.getByRole('region', { name: 'Budget totals' })).toHaveTextContent('1 line needs attention.')
+  })
+
+  it('shows over budget lines on the dashboard', async () => {
     const user = userEvent.setup()
     render(<App initialState={seedState()} />)
     const card = screen.getByRole('region', { name: /^Budget/ })
     expect(card).toHaveTextContent('$45,700 of $61,000 used')
     expect(within(card).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      expect.stringContaining('PO-40251'), expect.stringContaining('PO-40218'),
+      expect.stringContaining('PO-40251'),
     ])
     await user.click(within(card).getByRole('button', { name: 'Open budget' }))
     expect(screen.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true')

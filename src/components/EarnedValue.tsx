@@ -179,7 +179,7 @@ export function EarnedValuePanel({ project, asOf, onLines }: PanelProps) {
     )
   }
   const worst: EvState = [ev.cost, ev.schedule].includes('poor') ? 'poor' : [ev.cost, ev.schedule].includes('watch') ? 'watch' : 'good'
-  const cls = worst === 'poor' ? 'over' : worst === 'watch' ? 'near' : 'ok'
+  const cls = worst === 'poor' ? 'over' : worst === 'watch' ? 'watch' : 'ok'
   return (
     <div className="ev-panel">
       <section className={`budget-summary ${cls}`} aria-label="Earned value">
