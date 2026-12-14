@@ -18,6 +18,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
       ['N', 'Add a task, ticket, RAID item, stakeholder, budget line, change request or lesson on the tab you are on'],
       ['R', 'Write a status report'],
       ['D', 'Switch between light and dark'],
+      ['H', 'History: undo several steps, and the audit trail of every change'],
       [`${MOD}+Z`, 'Undo'],
       [`${MOD}+Shift+Z / ${MOD}+Y`, 'Redo'],
       ['Esc', 'Close a dialog'],

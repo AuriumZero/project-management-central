@@ -405,6 +405,49 @@ export interface AppState {
   templates?: ProjectTemplate[]
   /** People whose capacity isn't full time. Absent until one is set. */
   people?: Person[]
+  /** What changed, when and by whom, oldest first. Undo doesn't remove entries: it adds one. */
+  audit?: AuditEntry[]
+}
+
+/** The kinds of thing the audit trail records changes to. */
+export type AuditKind = 'program' | 'project' | 'task' | 'ticket' | 'raid' | 'stakeholder' | 'budget' | 'change'
+
+/** One field that changed, as display text. A missing `from` or `to` means it was blank. */
+export interface AuditField {
+  field: string
+  from?: string
+  to?: string
+}
+
+/** One thing added, deleted or edited. */
+export interface AuditChange {
+  kind: AuditKind
+  id: string
+  /** Its name at the time, e.g. `Design review` or `WEB-5 Old blog URLs return 404`. */
+  name: string
+  op: 'added' | 'deleted' | 'edited'
+  fields?: AuditField[]
+  /** The project it is in, when that isn't the entry's project (a knock-on in another project). */
+  project?: string
+}
+
+/** One step in the audit trail: everything one action changed. */
+export interface AuditEntry {
+  id: string
+  /** When, as an ISO timestamp. */
+  at: string
+  /** The name set in History, if any. */
+  by?: string
+  /** Id and name (at the time) of the project the change was made in. */
+  project?: string
+  projectName?: string
+  changes: AuditChange[]
+  /** Changes left out of `changes` to keep the entry short. */
+  more?: number
+  /** Set when the step undid or redid earlier changes. */
+  undo?: 'undo' | 'redo'
+  /** How many steps were undone or redone at once. */
+  steps?: number
 }
 
 export const STATUSES: ReadonlyArray<readonly [Status, string]> = [

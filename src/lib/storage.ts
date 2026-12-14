@@ -7,7 +7,7 @@ import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LESSON_AREAS, LESSON_KINDS, LIN
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
 import { keepChangeLinks } from './changes'
-import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Person, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, AuditChange, AuditEntry, AuditKind, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Person, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 import { clampAllocation, clampCapacity } from './resources'
 
@@ -338,12 +338,39 @@ export function parseBackup(text: string): AppState | string {
   } : undefined
   // Files saved before programs had no links between projects; links that
   // point at something missing, or would make a loop, are dropped.
+  const audit = auditLog(data.audit)
   const templates = (Array.isArray(data.templates) ? data.templates : []).filter(isObj).map(parseTemplate)
   // Files saved before capacities existed have none: everyone is full time.
   const people: Person[] = (Array.isArray(data.people) ? data.people : []).filter(isObj)
     .filter((x) => str(x.name).trim() && Number.isFinite(Number(x.capacity)))
     .map((x) => ({ name: str(x.name).trim(), capacity: clampCapacity(Number(x.capacity)) }))
-  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}), ...(people.length ? { people } : {}) })
+  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}), ...(people.length ? { people } : {}), ...(audit.length ? { audit } : {}) })
+}
+
+const AUDIT_KINDS: readonly AuditKind[] = ['program', 'project', 'task', 'ticket', 'raid', 'stakeholder', 'budget', 'change']
+
+/** The audit trail, keeping well-formed entries only. */
+function auditLog(value: unknown): AuditEntry[] {
+  const text = (v: unknown) => (typeof v === 'string' && v ? { v } : null)
+  const opt = <K extends string>(key: K, v: unknown) => (typeof v === 'string' && v ? { [key]: v } as Record<K, string> : {})
+  return (Array.isArray(value) ? value : []).filter(isObj).flatMap((e): AuditEntry[] => {
+    const at = text(e.at)
+    if (!at || Number.isNaN(Date.parse(at.v)) || !Array.isArray(e.changes)) return []
+    const changes = e.changes.filter(isObj).flatMap((c): AuditChange[] => {
+      if (!AUDIT_KINDS.includes(c.kind as AuditKind) || !['added', 'deleted', 'edited'].includes(c.op as string)) return []
+      const fields = (Array.isArray(c.fields) ? c.fields : []).filter(isObj).filter((f) => typeof f.field === 'string')
+        .map((f) => ({ field: f.field as string, ...opt('from', f.from), ...opt('to', f.to) }))
+      return [{ kind: c.kind as AuditKind, id: str(c.id), name: str(c.name), op: c.op as AuditChange['op'], ...(fields.length ? { fields } : {}), ...opt('project', c.project) }]
+    })
+    if (!changes.length) return []
+    return [{
+      id: str(e.id) || at.v, at: at.v, changes,
+      ...opt('by', e.by), ...opt('project', e.project), ...opt('projectName', e.projectName),
+      ...(typeof e.more === 'number' && e.more > 0 ? { more: Math.round(e.more) } : {}),
+      ...(e.undo === 'undo' || e.undo === 'redo' ? { undo: e.undo } : {}),
+      ...(typeof e.steps === 'number' && e.steps > 1 ? { steps: Math.round(e.steps) } : {}),
+    }]
+  })
 }
 
 const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons', 'resources']

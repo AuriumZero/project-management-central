@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { diffStates } from './audit'
 import { programBudget, totals } from './budget'
 import { toDay } from './dates'
 import { DEMO_IDS, demoState, demoUrl, isDemoUrl, loadDemo, saveDemo } from './demo'
 import { earnedValue } from './earnedValue'
 import { parseBackup } from './storage'
+import { reducer } from '../state/reducer'
 
 const asOf = toDay('2026-12-14')
 
@@ -78,5 +80,20 @@ describe('demo address', () => {
     expect(demoUrl(true, 'https://x.io/app/?a=1#top')).toBe('https://x.io/app/?a=1&demo#top')
     expect(demoUrl(false, 'https://x.io/app/?demo')).toBe('https://x.io/app/')
     expect(demoUrl(false, 'https://x.io/app/?a=1&demo')).toBe('https://x.io/app/?a=1')
+  })
+})
+
+describe('demo plan', () => {
+  it('is already scheduled, so a first edit changes only what was edited', () => {
+    const state = demoState()
+    const task = state.projects[0].tasks.find((t) => t.name === 'Wireframes')!
+    const after = reducer(state, { type: 'updateTask', id: task.id, patch: { name: 'Wireframes v2' } })
+    expect(diffStates(state, after).flatMap((d) => d.changes.map((c) => c.name))).toEqual(['Wireframes v2'])
+  })
+
+  it('comes with a few days of audit trail', () => {
+    const { audit = [] } = demoState()
+    expect(audit.length).toBeGreaterThan(3)
+    expect(new Set(audit.map((e) => e.by))).toEqual(new Set(['Morgan', 'Sam', 'Priya']))
   })
 })

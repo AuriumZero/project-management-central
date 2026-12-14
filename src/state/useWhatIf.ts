@@ -45,7 +45,8 @@ export function useWhatIf(state: AppState, dispatch: (action: HistoryAction) => 
   const send = (action: HistoryAction) => {
     if (!active) return dispatch(action)
     if (action.type === 'undo') return setTrial((t) => (t ? { ...t, changes: t.changes.slice(0, -1) } : t))
-    if (action.type === 'redo') return
+    // Jumping through the real history waits until the trial is applied or discarded.
+    if (action.type === 'redo' || action.type === 'undoTo' || action.type === 'redoTo') return
     if (VIEW_ACTIONS.has(action.type)) return dispatch(action)
     // Something that changes nothing isn't worth listing.
     if (reducer(preview, action) === preview) return
