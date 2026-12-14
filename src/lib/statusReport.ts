@@ -6,7 +6,7 @@ import { formatDay, toDay } from './dates'
 import { childrenOf } from './plan'
 import { byDate, isDueSoon, reportDate } from './raidDates'
 import { kindLabel, orderRisks, usesLikelihood } from './riskHistory'
-import { flagText, isFlagged, linesForTasks, money, refLabel, shareText, totals } from './budget'
+import { flagText, isFlagged, isNoted, linesForTasks, money, refLabel, shareText, totals } from './budget'
 import { STATUSES } from './types'
 import { changeId, changeTotals, daysWaiting, impactText, orderChanges } from './changes'
 import { costVerdict, earnedValue, hasEarnedValue, indexText, scheduleVerdict } from './earnedValue'
@@ -360,14 +360,14 @@ export function statusReport(project: Project, opts: ReportOptions): string {
   return lines.join('\n')
 }
 
-/** The budget section: one line of totals, then each IO/PO line that is over or close. */
+/** The budget section: one line of totals, then each IO/PO line that is over, unfunded, fully committed or close. */
 export function budgetLines(lines: NonNullable<Project['budget']>, label = refLabel): string[] {
   const t = totals(lines)
   const head = `${money(t.approved)} approved, ${money(t.spent)} spent, ${money(t.committed)} committed: ${t.remaining < 0 ? `${money(-t.remaining)} over` : `${money(t.remaining)} remaining`}${t.share === null ? '' : ` (${shareText(t)} used)`}`
   const flagged = lines
     .map((l) => ({ l, t: totals([l]) }))
-    .filter((x) => isFlagged(x.t.state))
-    .sort((a, b) => a.t.remaining - b.t.remaining)
+    .filter((x) => isFlagged(x.t.state) || isNoted(x.t.state))
+    .sort((a, b) => Number(isFlagged(b.t.state)) - Number(isFlagged(a.t.state)) || a.t.remaining - b.t.remaining)
     .map(({ l, t }) => `${label(l)}${l.vendor.trim() ? ` (${l.vendor.trim()})` : ''}: ${t.state === 'over' ? 'OVER BUDGET, ' : t.state === 'near' ? 'close to budget, ' : ''}${flagText(t)}`)
   return [head, ...flagged]
 }

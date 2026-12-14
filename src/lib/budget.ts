@@ -8,10 +8,16 @@ import type { AppState, BudgetLine, Project } from './types'
 /** Share of the approved amount used (spent + committed) at which a line is flagged as close. */
 export const NEAR_SHARE = 0.9
 
-export type BudgetState = 'over' | 'near' | 'ok' | 'unfunded' | 'empty'
+/**
+ * `over` and `unfunded` are warnings. `full` (every approved dollar committed
+ * or spent, none over) and `near` (90% or more used) are just how the line
+ * stands: raising a PO for the whole approved amount is the plan, not a problem.
+ */
+export type BudgetState = 'over' | 'full' | 'near' | 'ok' | 'unfunded' | 'empty'
 
 export const BUDGET_STATE_NAMES: Record<BudgetState, string> = {
   over: 'Over budget',
+  full: 'Fully committed',
   near: 'Close to budget',
   ok: 'Within budget',
   unfunded: 'No approved amount',
@@ -28,12 +34,14 @@ export interface BudgetTotals {
   remaining: number
   /** Used as a share of approved, or null with nothing approved. */
   share: number | null
+  /** Spent (invoiced or paid) as a share of approved, or null with nothing approved. */
+  invoiced: number | null
   state: BudgetState
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/** How a line, or any sum of lines, stands: over once spent + committed passes the approved amount. */
+/** How a line, or any sum of lines, stands: over once spent + committed passes the approved amount, fully committed when it meets it. */
 export function totals(lines: Pick<BudgetLine, 'approved' | 'committed' | 'spent'>[]): BudgetTotals {
   const approved = round2(lines.reduce((s, l) => s + l.approved, 0))
   const committed = round2(lines.reduce((s, l) => s + l.committed, 0))
@@ -41,17 +49,21 @@ export function totals(lines: Pick<BudgetLine, 'approved' | 'committed' | 'spent
   const used = round2(spent + committed)
   const remaining = round2(approved - used)
   const share = approved > 0 ? used / approved : null
+  const invoiced = approved > 0 ? spent / approved : null
   const state: BudgetState = approved <= 0
     ? (used > 0 ? 'unfunded' : 'empty')
-    : used > approved ? 'over' : share! >= NEAR_SHARE ? 'near' : 'ok'
-  return { approved, committed, spent, used, remaining, share, state }
+    : used > approved ? 'over' : remaining === 0 ? 'full' : share! >= NEAR_SHARE ? 'near' : 'ok'
+  return { approved, committed, spent, used, remaining, share, invoiced, state }
 }
 
-/** Whether a state needs a flag. */
-export const isFlagged = (state: BudgetState) => state === 'over' || state === 'near' || state === 'unfunded'
+/** Whether a state is a warning: over budget, or spending with nothing approved. */
+export const isFlagged = (state: BudgetState) => state === 'over' || state === 'unfunded'
+
+/** Whether a state gets a neutral note: fully committed, or 90% or more used. */
+export const isNoted = (state: BudgetState) => state === 'full' || state === 'near'
 
 /** How bad a state is, worst first, for sorting. */
-const SEVERITY: Record<BudgetState, number> = { over: 0, unfunded: 1, near: 2, ok: 3, empty: 4 }
+const SEVERITY: Record<BudgetState, number> = { over: 0, unfunded: 1, full: 2, near: 3, ok: 4, empty: 5 }
 
 /**
  * The key that ties lines together across projects: `po 40218`, `PO-40218`
@@ -67,7 +79,7 @@ export function projectBudget(project: Project): { lines: { line: BudgetLine; to
   return { lines: lines.map((line) => ({ line, totals: totals([line]) })), totals: totals(lines) }
 }
 
-/** Lines that are over, close, or spending with nothing approved: worst first, then by how far over. */
+/** Lines that are over, or spending with nothing approved: worst first, then by how far over. */
 export function flaggedLines(project: Project): { line: BudgetLine; totals: BudgetTotals }[] {
   return projectBudget(project).lines
     .filter((x) => isFlagged(x.totals.state))
@@ -168,10 +180,19 @@ export function shareText(t: BudgetTotals): string {
   return t.share === null ? '–' : `${Math.round(t.share * 100)}%`
 }
 
-/** A few words for a flagged line: `over by $1,200`, `$400 left (96% used)`, `$900 used, none approved`. */
+/** `40% invoiced`: how much of the approved amount is spent, or empty with nothing approved. */
+export function invoicedText(t: BudgetTotals): string {
+  return t.invoiced === null ? '' : `${Math.round(t.invoiced * 100)}% invoiced`
+}
+
+/**
+ * A few words for a flagged or noted line: `over by $1,200`, `$900 used, none
+ * approved`, `fully committed, 40% invoiced`, `$400 left (96% used)`.
+ */
 export function flagText(t: BudgetTotals): string {
   if (t.state === 'over') return `over by ${money(-t.remaining)}`
   if (t.state === 'unfunded') return `${money(t.used)} used, none approved`
+  if (t.state === 'full') return `fully committed, ${invoicedText(t)}`
   if (t.state === 'near') return `${money(t.remaining)} left (${shareText(t)} used)`
   return `${money(t.remaining)} left`
 }
@@ -185,10 +206,11 @@ export function refLabel(line: Pick<BudgetLine, 'ref' | 'kind'>): string {
 /** A sentence on how a line stands, for the line's dialog. */
 export function verdict(t: BudgetTotals): string {
   if (t.state === 'over') return `Over budget by ${money(-t.remaining)}.`
-  if (t.state === 'near') return `Close to budget: ${money(t.remaining)} left (${shareText(t)} used).`
+  if (t.state === 'full') return `Fully committed: the whole approved amount is on order or spent, ${invoicedText(t)}.`
+  if (t.state === 'near') return `Close to budget: ${money(t.remaining)} left (${shareText(t)} used), ${invoicedText(t)}.`
   if (t.state === 'unfunded') return `${money(t.used)} used with nothing approved.`
   if (t.state === 'empty') return 'No amounts yet.'
-  return `Within budget: ${money(t.remaining)} left (${shareText(t)} used).`
+  return `Within budget: ${money(t.remaining)} left (${shareText(t)} used), ${invoicedText(t)}.`
 }
 
 /** Reads an amount typed or pasted as `12,500`, `$12,500.00`, `(1,200)` or `12.5k`. Null when it isn't one. */

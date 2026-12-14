@@ -7,7 +7,7 @@ import { raidDate, waitingTask } from './raidDates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
 import { feederOf } from './program'
-import { BUDGET_STATE_NAMES, isFlagged, refLabel, totals } from './budget'
+import { BUDGET_STATE_NAMES, isFlagged, isNoted, refLabel, totals } from './budget'
 import { changeId, kindName, statusName } from './changes'
 import { areaName, lessonKindName, orderLessons } from './closeout'
 import { earnedValue, hasEarnedValue } from './earnedValue'
@@ -346,7 +346,7 @@ function budgetSheet(project: Project): Sheet {
   const names = (ids: string[] = []) => rows.filter((r) => ids.includes(r.task.id)).map((r) => `${r.num} ${r.task.name}`).join('\n')
   const head = ['IO/PO number', 'Type', 'Vendor / description', 'Approved', 'Committed', 'Spent', 'Remaining', '% Used', 'Flag', 'Pays for', 'Notes']
   const all = totals(lines)
-  const flag = (state: ReturnType<typeof totals>['state']) => cell(isFlagged(state) ? BUDGET_STATE_NAMES[state] : '', state === 'over' || state === 'unfunded' ? 'flagOver' : 'flagNear')
+  const flag = (state: ReturnType<typeof totals>['state']) => isFlagged(state) ? cell(BUDGET_STATE_NAMES[state], 'flagOver') : cell(isNoted(state) ? BUDGET_STATE_NAMES[state] : '', 'riskText')
   return {
     name: 'Budget',
     cols: [16, 7, 36, 14, 14, 14, 14, 9, 18, 36, 50],
@@ -374,7 +374,7 @@ function budgetSheet(project: Project): Sheet {
         cell('Total', 'totalLabel'), cell('', 'totalLabel'), cell(`${lines.length} line${lines.length === 1 ? '' : 's'}`, 'totalLabel'),
         cell(all.approved, 'totalMoney'), cell(all.committed, 'totalMoney'), cell(all.spent, 'totalMoney'), cell(all.remaining, 'totalMoney'),
         all.share === null ? cell('', 'totalLabel') : cell(all.share, 'totalPct'),
-        cell(isFlagged(all.state) ? BUDGET_STATE_NAMES[all.state] : '', 'totalLabel'), cell('', 'totalLabel'), cell('', 'totalLabel'),
+        cell(isFlagged(all.state) || isNoted(all.state) ? BUDGET_STATE_NAMES[all.state] : '', 'totalLabel'), cell('', 'totalLabel'), cell('', 'totalLabel'),
       ],
     ],
   }

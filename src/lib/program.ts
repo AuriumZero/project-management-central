@@ -4,7 +4,7 @@ import type { Calendar } from './calendar'
 import { criticalTasks, projectWideTasks, slack } from './critical'
 import { formatDay, toDay } from './dates'
 import { childrenOf, schedule } from './plan'
-import { flagText, isFlagged, money, programBudget, refLabel, shareText } from './budget'
+import { flagText, isFlagged, isNoted, money, programBudget, refLabel, shareText } from './budget'
 import { isDueSoon, raidDate, reportDate } from './raidDates'
 import { isAwaited, kindLabel, orderRisks, usesLikelihood } from './riskHistory'
 import { changeLines, HEALTH_NAMES, scheduleHealth, statusOf, statusReport } from './statusReport'
@@ -457,8 +457,8 @@ export function programReport(state: AppState, opts: ProgramReportOptions): stri
       const items = [
         `Program: ${money(t.approved)} approved, ${money(t.spent)} spent, ${money(t.committed)} committed: ${t.remaining < 0 ? `${money(-t.remaining)} over` : `${money(t.remaining)} remaining`}${t.share === null ? '' : ` (${shareText(t)} used)`}`,
         ...b.byProject.filter((x) => x.lines).map(({ project, totals: pt }) =>
-          `${project.key} ${pname(project)}: ${money(pt.used)} of ${money(pt.approved)} used${pt.share === null ? '' : ` (${shareText(pt)})`}${isFlagged(pt.state) ? `, ${pt.state === 'over' ? 'OVER BUDGET' : pt.state === 'near' ? 'close to budget' : 'nothing approved'}` : ''}`),
-        ...b.byRef.filter((g) => isFlagged(g.totals.state)).map((g) =>
+          `${project.key} ${pname(project)}: ${money(pt.used)} of ${money(pt.approved)} used${pt.share === null ? '' : ` (${shareText(pt)})`}${isFlagged(pt.state) ? `, ${pt.state === 'over' ? 'OVER BUDGET' : 'nothing approved'}` : pt.state === 'full' ? ', fully committed' : ''}`),
+        ...b.byRef.filter((g) => isFlagged(g.totals.state) || isNoted(g.totals.state)).map((g) =>
           `${refLabel(g)}${g.vendors[0] ? ` (${g.vendors[0]})` : ''}, ${[...new Set(g.parts.map((x) => x.project.key))].join(' + ')}: ${g.totals.state === 'over' ? 'OVER BUDGET, ' : g.totals.state === 'near' ? 'close to budget, ' : ''}${flagText(g.totals)}`),
       ]
       section('Budget', items)
