@@ -16,6 +16,8 @@ import { dragOffsets, ganttLayout, ROW_HEIGHT } from '../lib/schedule'
 import type { ChartRow, DragMode } from '../lib/schedule'
 import type { AppState, Baseline, Project, Task } from '../lib/types'
 import { feederOf } from '../lib/program'
+import { describeTaskOverloads, overloads, taskOverloads } from '../lib/resources'
+import type { Overload } from '../lib/resources'
 import type { Action } from '../state/reducer'
 import { AssigneeList, newTask } from './Dialogs'
 import { clampColumn, ColumnResizer, fitColumn, MIN_COLUMN, useColumnWidths } from './ColumnResizer'
@@ -37,7 +39,7 @@ interface GanttChartProps {
   critical?: boolean
   /** Draw the saved baseline under each bar, with each task's slip. */
   showBaseline?: boolean
-  /** Mark overdue tasks and ones finishing later than the baseline. */
+  /** Mark overdue tasks, ones finishing later than the baseline, and ones whose assignee is over-allocated. */
   flags?: boolean
   /** The whole file, to show milestones in other projects that tasks wait on. */
   program?: AppState
@@ -186,6 +188,13 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const flagsById = useMemo(
     () => (flags ? new Map(tasks.map((t) => [t.id, taskFlags(t, todayDay, project.baseline, cal)])) : null),
     [flags, tasks, todayDay, project.baseline, project.workWeek, project.usHolidays, project.customHolidays])
+  // People booked for more than they have, from today on, counting their work in every project.
+  const overloadById = useMemo(() => {
+    if (!flags) return null
+    const prefix = `${project.id}::`
+    const all = taskOverloads(overloads(program ?? { projects: [project] }, todayDay))
+    return new Map([...all].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]))
+  }, [flags, program, project, todayDay])
   /** Thin bars at each row's baseline dates; the project row spans the whole baseline. */
   const baseBars = useMemo(() => {
     if (!base) return []
@@ -607,6 +616,8 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                 onGrab={(e) => startRowDrag(e, row.task)}
                 onGripKey={(e) => moveRow(e, row.task)}
                 flags={flagsById?.get(row.task.id)}
+                overload={overloadById?.get(row.task.id)}
+                home={project.id}
                 baseline={project.baseline}
                 feeders={outside.feeders.get(row.task.id)}
                 waiting={outside.waiting.get(row.task.id)}
@@ -678,7 +689,8 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
               const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}${variance ? ` · ${formatVariance(variance)}` : ''}${overdue ? ` · ${flag.overdue}d overdue` : ''}`
               const crit = isCritical(t.id)
               const free = slackById?.get(t.id)
-              const flagText = hasFlags(flag) ? describeFlags(t, flag, project.baseline) : ''
+              const booked = overloadById?.get(t.id)
+              const flagText = [hasFlags(flag) ? describeFlags(t, flag, project.baseline) : '', booked ? describeTaskOverloads(booked, project.id) : ''].filter(Boolean).join('\n')
               const title = (!slackById || free === undefined ? t.name
                 : done ? `${t.name}: finished`
                 : `${t.name}: ${crit ? 'critical, no slack' : `${free} working day${free === 1 ? '' : 's'} of slack`}`)
@@ -686,7 +698,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
               return (
                 <div
                   key={t.id}
-                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}${crit ? ' crit' : ''}${overdue ? ' overdue' : ''}`}
+                  className={`bar ${bar.kind === 'milestone' ? 'ms' : group ? 'summary' : ''}${done ? ' done' : ''}${off ? ' dragging' : ''}${crit ? ' crit' : ''}${overdue ? ' overdue' : ''}${booked ? ' overbooked' : ''}`}
                   style={{ left: x, top: bar.y, width }}
                   title={title}
                   data-tid={t.id}
@@ -778,6 +790,10 @@ interface TaskRowProps {
   onGrab: (e: ReactPointerEvent<HTMLButtonElement>) => void
   onGripKey: (e: KeyboardEvent<HTMLButtonElement>) => void
   flags?: TaskFlags
+  /** Over-booked runs of the people assigned, from today on. */
+  overload?: Overload[]
+  /** This project's id, to name tasks in other projects by their key. */
+  home: string
   baseline?: Baseline
   /** Milestones in other projects this task waits on. */
   feeders?: OutsideFeeder[]
@@ -785,7 +801,7 @@ interface TaskRowProps {
   waiting?: string[]
 }
 
-function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey, flags, baseline, feeders, waiting }: TaskRowProps) {
+function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, dispatch, toast, onEdit, onAddSubtask, dragging, onGrab, onGripKey, flags, overload, home, baseline, feeders, waiting }: TaskRowProps) {
   const { task, depth, hasChildren, num } = row
   const [armed, setArmed] = useState(false)
   useEffect(() => {
@@ -863,6 +879,11 @@ function TaskRow({ week, row, show, narrow, canIndent, numById, idByNum, tasks, 
           <span className="flags" role="img" aria-label={describeFlags(task, flags, baseline)} title={describeFlags(task, flags, baseline)}>
             {flags.overdue !== null && <span className="flag overdue">{flags.overdue}d over</span>}
             {flags.slip !== null && <span className="flag slip">+{flags.slip}d</span>}
+          </span>
+        )}
+        {overload && (
+          <span className="flags" role="img" aria-label={describeTaskOverloads(overload, home)} title={describeTaskOverloads(overload, home)}>
+            <span className="flag overbooked">{Math.max(...overload.map((o) => o.peak))}%</span>
           </span>
         )}
         {feeders && (
