@@ -660,7 +660,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
         )}
       </main>
 
-      {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} />}
+      {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} templates={state.templates} />}
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} program={state} />}
       {dialog?.kind === 'program' && <ProgramDialog state={state} dispatch={dispatch} onClose={closeDialog} />}
       {dialog?.kind === 'programReport' && <ProgramReportDialog state={state} onClose={closeDialog} toast={toast} />}

@@ -15,10 +15,12 @@ import { feederOf, programDropsLinks } from '../lib/program'
 import { statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
 import { LINK_TYPES, PRIORITIES, STATUSES, TICKET_TYPES } from '../lib/types'
-import type { AppState, Baseline, CrossLink, Dependency, LinkType, Project, Status, Task, Ticket } from '../lib/types'
+import type { AppState, Baseline, CrossLink, Dependency, LinkType, Project, ProjectTemplate, Status, Task, Ticket } from '../lib/types'
 import type { SheetData } from '../lib/xlsxRead'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
+import { allTemplates, SaveTemplateDialog, TemplatePicker } from './Templates'
+import { projectFromTemplate } from '../lib/templates'
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 
@@ -28,16 +30,33 @@ interface DialogBase {
   toast: (message: string) => void
 }
 
-export function ProjectDialog({ project, dispatch, onClose, toast }: DialogBase & { project?: Project }) {
+export function ProjectDialog({ project, dispatch, onClose, toast, templates: own = [] }: DialogBase & { project?: Project; templates?: ProjectTemplate[] }) {
   const [name, setName] = useState(project?.name ?? '')
   const [key, setKey] = useState(project?.key ?? '')
   const [description, setDescription] = useState(project?.description ?? '')
+  const [from, setFrom] = useState('')
+  const [start, setStart] = useState(fromDay(today()))
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const templates = allTemplates(own)
+
+  if (saving && project) return <SaveTemplateDialog project={project} templates={own} dispatch={dispatch} toast={toast} onClose={onClose} />
 
   const save = () => {
     if (!name.trim()) return setError('Give the project a name.')
     const fields = { name: name.trim(), key: projectKey(name, key), description: description.trim() }
-    dispatch(project ? { type: 'updateProject', patch: fields } : { type: 'createProject', project: { id: makeId(), ...fields } })
+    const template = templates.find((t) => t.id === from)
+    if (project) {
+      dispatch({ type: 'updateProject', patch: fields })
+    } else if (template) {
+      if (!isValidDate(start)) return setError('Pick a start date.')
+      // With no description typed, the template's own says what the project is.
+      const desc = fields.description || template.description
+      dispatch({ type: 'addProject', project: projectFromTemplate(template, { id: makeId(), ...fields, description: desc }, toDay(start), makeId, fromDay(today())) })
+      toast(`Started ${fields.name} from “${template.name}”`)
+    } else {
+      dispatch({ type: 'createProject', project: { id: makeId(), ...fields } })
+    }
     onClose()
   }
 
@@ -48,6 +67,9 @@ export function ProjectDialog({ project, dispatch, onClose, toast }: DialogBase 
       onSubmit={save}
       footer={<>
         {project && <DeleteButton label="Delete project" onConfirm={() => { dispatch({ type: 'deleteProject' }); onClose(); toast('Project deleted') }} />}
+        {project && (
+          <button type="button" className="btn" onClick={() => setSaving(true)} disabled={!project.tasks.length} title="Save this plan's structure to start new projects from">Save as template…</button>
+        )}
         <div className="r">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary">{project ? 'Save' : 'Create project'}</button>
@@ -58,6 +80,7 @@ export function ProjectDialog({ project, dispatch, onClose, toast }: DialogBase 
         <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Ticket prefix"><input className="input mono" maxLength={6} placeholder="e.g. WEB" value={key} onChange={(e) => setKey(e.target.value)} /></Field>
         <Field label="Description" full><textarea className="input" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        {!project && <TemplatePicker templates={templates} value={from} onChange={setFrom} start={start} onStart={setStart} dispatch={dispatch} />}
       </div>
       <FormError message={error} />
     </Modal>

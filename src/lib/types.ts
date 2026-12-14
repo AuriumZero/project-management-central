@@ -297,12 +297,48 @@ export interface Program {
   view?: ProgramView
 }
 
+/** A task in a template: where it sits and how long it takes, in working days from the project start. */
+export interface TemplateTask {
+  id: string
+  name: string
+  /** Working days from the project's start to this task's start. */
+  offset: number
+  /** Length in working days; 0 for a milestone. */
+  days: number
+  deps: Dependency[]
+  parentId: string
+  /** A person or a role, e.g. `Project manager`. */
+  assignee: string
+  milestone?: boolean
+  notes?: string
+  /** Started later than its links allow, so keep that gap in new projects. */
+  pinned?: boolean
+}
+
+/** A saved plan structure to start new projects from, e.g. a standard rollout. */
+export interface ProjectTemplate {
+  id: string
+  name: string
+  description: string
+  /** The working week new projects get. */
+  workWeek: WorkWeek
+  tasks: TemplateTask[]
+  /** Standard RAID items, open and undated. */
+  risks?: Pick<Risk, 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'>[]
+  /** Standard stakeholders or roles, linked to template tasks by id. */
+  stakeholders?: Omit<Stakeholder, 'id' | 'contact'>[]
+  /** The day it was saved. Absent on the built-in templates. */
+  saved?: ISODate
+}
+
 export interface AppState {
   v: 3
   current: string | undefined
   projects: Project[]
   /** Absent until the program is named or opened. */
   program?: Program
+  /** Templates saved from projects. Kept with the data, so they travel with the file. */
+  templates?: ProjectTemplate[]
 }
 
 export const STATUSES: ReadonlyArray<readonly [Status, string]> = [
