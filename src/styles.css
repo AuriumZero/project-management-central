@@ -754,3 +754,24 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .pitem .closed-tag { margin-left: auto; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted) }
 .program-table.close-projects { min-width: 0; table-layout: auto }
 .checklist .meta small, .checklist .meta .link-btn { font-size: 12px }
+
+/* Schedule what-if */
+.whatif { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--today); border-radius: var(--r); padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 12px }
+.whatif > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap }
+.whatif h2 { font-size: 16px }
+.whatif > header .note { margin: 2px 0 0 }
+.whatif-actions { display: flex; gap: 8px; flex-wrap: wrap }
+.whatif-try { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end }
+.whatif-try label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted) }
+.whatif-try select { min-width: 220px; max-width: 320px }
+.whatif-num { display: inline-flex; align-items: center; gap: 6px; color: var(--muted) }
+.whatif-num .input { width: 70px }
+.whatif-changes { margin: 0; padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 2px }
+.whatif-changes li .row-btn { margin-left: 6px; vertical-align: middle }
+.whatif-result { display: flex; flex-wrap: wrap; gap: 10px 32px }
+.whatif-figure { display: flex; flex-direction: column; min-width: 120px }
+.whatif-figure b { font: 600 20px var(--f-display); font-variant-numeric: tabular-nums }
+.whatif-figure .note { font-size: 12px }
+.whatif .late { color: var(--crit) }
+.whatif .early { color: var(--accent) }
+.whatif-detail { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 3px }
