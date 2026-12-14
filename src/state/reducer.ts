@@ -442,7 +442,13 @@ function apply(state: AppState, action: Action): AppState {
         const line = keepBudgetLinks(action.line, new Set(p.tasks.map((t) => t.id)))
         const list = p.budget ?? []
         const budget = list.some((x) => x.id === line.id) ? list.map((x) => (x.id === line.id ? line : x)) : [...list, line]
-        return { ...p, budget }
+        // A renumbered line keeps the change requests that raised it pointing at its new number.
+        const ref = line.ref.trim()
+        const renamed = p.changes?.some((c) => c.applied?.budget?.line === line.id && c.applied.budget.ref !== ref)
+        const changes = renamed
+          ? p.changes!.map((c) => (c.applied?.budget?.line === line.id ? { ...c, applied: { ...c.applied, budget: { ...c.applied.budget, ref } } } : c))
+          : p.changes
+        return { ...p, budget, ...(renamed ? { changes } : {}) }
       })
 
     case 'deleteBudgetLine':

@@ -601,6 +601,9 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .budget-table .b-num { text-align: right; white-space: nowrap }
 .budget-table th.b-num { text-align: right }
 .budget-table .b-ref { white-space: nowrap; min-width: 120px }
+.budget-table .b-num .b-cell { text-align: right; min-width: 92px; margin-right: -6px }
+.budget-table .b-edit { white-space: nowrap }
+.filters .b-hint { margin-left: auto }
 .budget-table .b-kind { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: normal }
 .budget-table .b-used { min-width: 170px }
 .budget-table .b-used-row { display: flex; align-items: center; gap: 8px }

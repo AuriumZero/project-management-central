@@ -9,6 +9,8 @@ import { BUDGET_KINDS } from '../lib/types'
 import type { AppState, BudgetLine, Project } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
+import { Cell } from './Cell'
+import { changeId, costText } from '../lib/changes'
 import { ProgramEarnedValue } from './EarnedValue'
 import { today } from '../lib/dates'
 
@@ -74,13 +76,19 @@ interface BudgetViewProps {
   /** The whole file, to say which numbers other projects share. */
   program?: AppState
   onEdit: (line?: BudgetLine) => void
+  /** Saves edits typed straight into the table. Without it the table is read-only. */
+  dispatch?: Dispatch<Action>
+  toast?: (message: string) => void
 }
+
+type Amount = 'approved' | 'committed' | 'spent'
+const AMOUNT_NAMES: Record<Amount, string> = { approved: 'Approved', committed: 'Committed', spent: 'Spent' }
 
 /**
  * A project's budget: one line per IO or PO number, with what's approved,
  * committed and spent, and a flag on lines that are over or close.
  */
-export function BudgetView({ project, program, onEdit }: BudgetViewProps) {
+export function BudgetView({ project, program, onEdit, dispatch, toast }: BudgetViewProps) {
   const [query, setQuery] = useState('')
   const [flaggedOnly, setFlaggedOnly] = useState(false)
   const [sort, setSort] = useState<Sort | null>(null)
@@ -113,6 +121,17 @@ export function BudgetView({ project, program, onEdit }: BudgetViewProps) {
     return s?.key !== key ? { key, dir: first } : s.dir === first ? { key, dir: -first as 1 | -1 } : null
   })
   const shownTotals = totals(shown.map((x) => x.line))
+
+  // Typing in a cell saves that one field as its own undo step.
+  const saveAmount = (line: BudgetLine, key: Amount, text: string) => {
+    const n = parseMoney(text.trim() || '0')
+    if (n === null) return toast?.(`${AMOUNT_NAMES[key]} must be a number, like 12500 or 12,500.00.`)
+    if (n < 0) return toast?.('Amounts can’t be negative. Enter a credit as a lower spent amount.')
+    if (n !== line[key]) dispatch?.({ type: 'saveBudgetLine', line: { ...line, [key]: n } })
+  }
+  const amountCell = (line: BudgetLine, key: Amount) => dispatch
+    ? <Cell className="mono b-cell" inputMode="decimal" value={money(line[key])} label={`${AMOUNT_NAMES[key]} for ${line.ref.trim() || 'line'}`} onCommit={(v) => saveAmount(line, key, v)} />
+    : money(line[key])
   const flagged = budget.lines.filter((x) => isFlagged(x.totals.state)).length
 
   if (!budget.lines.length) {
@@ -145,6 +164,7 @@ export function BudgetView({ project, program, onEdit }: BudgetViewProps) {
           <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Only over or close
         </label>
         {(q || flaggedOnly) && <button className="btn ghost small" onClick={() => { setQuery(''); setFlaggedOnly(false) }}>Clear filters</button>}
+        {dispatch && <span className="note b-hint">Click an amount to change it, or Edit for every field.</span>}
       </div>
       <div className="risks budget-wrap">
         <table className="risk-table budget-table" aria-label="Budget lines">
@@ -176,9 +196,9 @@ export function BudgetView({ project, program, onEdit }: BudgetViewProps) {
                     {line.vendor.trim() || <span className="note">–</span>}
                     {line.notes?.trim() && <div className="sh-notes">{line.notes.trim()}</div>}
                   </td>
-                  <td className="b-num mono">{money(line.approved)}</td>
-                  <td className="b-num mono">{money(line.committed)}</td>
-                  <td className="b-num mono">{money(line.spent)}</td>
+                  <td className="b-num mono">{amountCell(line, 'approved')}</td>
+                  <td className="b-num mono">{amountCell(line, 'committed')}</td>
+                  <td className="b-num mono">{amountCell(line, 'spent')}</td>
                   <td className={`b-num mono${t.remaining < 0 ? ' late' : ''}`}>{money(t.remaining)}</td>
                   <td className="b-used">
                     <span className="b-used-row">
@@ -193,7 +213,7 @@ export function BudgetView({ project, program, onEdit }: BudgetViewProps) {
                       : <span className="note">–</span>}
                   </td>
                   <td className="r-actions">
-                    <button className="row-btn" onClick={() => onEdit(line)} aria-label={`Edit ${line.ref}`} title="Edit">✎</button>
+                    <button className="btn ghost small b-edit" onClick={() => onEdit(line)} aria-label={`Edit ${line.ref}`} title="Edit every field: number, type, vendor, amounts, tasks and notes">Edit</button>
                   </td>
                 </tr>
               )
@@ -259,6 +279,8 @@ export function BudgetLineDialog({ project, program, line, dispatch, onClose, to
     return map
   }, [program, project.id])
   const elsewhere = known.get(refKey(draft.ref))
+  // Approved change requests that raised this line's approved amount.
+  const raisedBy = isNew ? [] : (project.changes ?? []).filter((c) => c.status === 'approved' && c.applied?.budget?.line === draft.id)
 
   const parsed = {
     approved: parseMoney(amounts.approved || '0'),
@@ -329,6 +351,12 @@ export function BudgetLineDialog({ project, program, line, dispatch, onClose, to
         </Field>
         {elsewhere && (
           <p className="note full">{draft.ref.trim()} also funds {elsewhere.keys.join(', ')}. Enter this project's share here; the program's Budget tab adds the shares up.</p>
+        )}
+        {raisedBy.length > 0 && (
+          <p className="note full b-raised">
+            Approved includes {raisedBy.map((c) => `${costText(c.applied!.budget!.amount)} from ${changeId(c)}`).join(', ')}.
+            {' '}Reopening {raisedBy.length === 1 ? 'that change request takes its amount' : 'one of those change requests takes its amount'} back off whatever you enter here.
+          </p>
         )}
         {amountField('approved', 'Approved', 'The amount approved for this project on this number')}
         {amountField('committed', 'Committed', 'Raised but not yet invoiced or paid')}

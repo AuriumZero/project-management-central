@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ClipboardEvent, CSSProperties, Dispatch, InputHTMLAttributes, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
+import type { ClipboardEvent, CSSProperties, Dispatch, KeyboardEvent, PointerEvent as ReactPointerEvent, Ref } from 'react'
 import { formatDay, fromDay, spanDays, toDay, today } from '../lib/dates'
 import { finishVariance, formatVariance } from '../lib/baseline'
 import { calendarOf, holidaysBetween, workdaysBetween } from '../lib/calendar'
@@ -20,6 +20,7 @@ import { describeTaskOverloads, overloads, taskOverloads } from '../lib/resource
 import type { Overload } from '../lib/resources'
 import type { Action } from '../state/reducer'
 import { AssigneeList, newTask } from './Dialogs'
+import { Cell } from './Cell'
 import { clampColumn, ColumnResizer, fitColumn, MIN_COLUMN, useColumnWidths } from './ColumnResizer'
 
 export interface GanttHandle {
@@ -746,31 +747,6 @@ function pastedTaskValue(column: string, text: string, id: string, idByNum: Map<
     case 'c-pct': { const n = parsePercent(t); return n === null ? null : { progress: n } }
     default: return null
   }
-}
-
-/** A text input that saves when you leave it or press Enter, and reverts on Escape. */
-function Cell({ value, onCommit, label, className = '', onKeyDown: extraKeyDown, ...rest }: {
-  value: string
-  onCommit: (value: string) => void
-  label: string
-  className?: string
-} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'className'>) {
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.currentTarget.blur()
-    if (e.key === 'Escape') { e.currentTarget.value = value; e.currentTarget.blur() }
-    extraKeyDown?.(e)
-  }
-  return (
-    <input
-      key={value}
-      className={`cell ${className}`}
-      defaultValue={value}
-      aria-label={label}
-      onKeyDown={onKeyDown}
-      onBlur={(e) => { if (e.currentTarget.value !== value) onCommit(e.currentTarget.value) }}
-      {...rest}
-    />
-  )
 }
 
 interface TaskRowProps {
