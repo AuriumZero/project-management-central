@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { formatVariance } from '../lib/baseline'
 import { relativeDays } from '../lib/dashboard'
+import { isDemoUrl } from '../lib/demo'
 import { formatDay, fromDay, isValidDate, toDay, today } from '../lib/dates'
 import { projectSummary } from '../lib/plan'
 import { compareUrgency, isDueSoon, raidTiming } from '../lib/raidDates'
@@ -685,7 +686,7 @@ async function copyText(text: string, field: HTMLTextAreaElement | null): Promis
   }
 }
 
-const PROGRAM_SUMMARY_KEY = 'pmc.report.summary.program'
+const PROGRAM_SUMMARY_KEY = isDemoUrl() ? 'pmc.demo.report.summary.program' : 'pmc.report.summary.program'
 
 /** One status update for the whole program. */
 export function ProgramReportDialog({ state, onClose, toast }: { state: AppState; onClose: () => void; toast: (m: string) => void }) {

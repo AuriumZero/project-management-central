@@ -23,12 +23,14 @@ interface Options {
   toast: (message: string) => void
   /** Injected in tests. */
   supported?: boolean
+  /** The demo: no data file, no backup reminder, and nothing written for the user's own data. */
+  off?: boolean
 }
 
 /** Autosave delay after the last change. */
 export const SAVE_DELAY = 400
 
-export function useDataFile({ state, replaceAll, toast, supported = fileAccessSupported() }: Options) {
+export function useDataFile({ state, replaceAll, toast, supported = fileAccessSupported(), off = false }: Options) {
   const [status, setStatus] = useState<FileStatus>({ kind: 'none' })
   const [savedAt, setSavedAt] = useState(() => readTime(SAVED_KEY))
   const [snoozed, setSnoozed] = useState(() => readTime(SNOOZE_KEY))
@@ -104,17 +106,18 @@ export function useDataFile({ state, replaceAll, toast, supported = fileAccessSu
   // Picks up the file connected on an earlier visit.
   const started = useRef(false)
   useEffect(() => {
+    if (off) return
     if (readTime(SINCE_KEY) === undefined) writeTime(SINCE_KEY, Date.now())
     if (!supported || started.current) return
     started.current = true
     void handleStore.load().then((handle) => { if (handle) void attach(handle, false) })
-  }, [attach, supported])
+  }, [attach, supported, off])
 
   // Notes when this browser's data changed, for the backup reminder.
   const first = useRef(state)
   useEffect(() => {
-    if (state !== first.current) writeTime(CHANGED_KEY, Date.now())
-  }, [state])
+    if (!off && state !== first.current) writeTime(CHANGED_KEY, Date.now())
+  }, [state, off])
 
   // Autosave.
   const connectedHandle = status.kind === 'connected' ? status.handle : null
@@ -171,7 +174,7 @@ export function useDataFile({ state, replaceAll, toast, supported = fileAccessSu
   }, [markSaved])
 
   const now = Date.now()
-  const reminder = status.kind === 'connected' || status.kind === 'checking' || status.kind === 'choose'
+  const reminder = off || status.kind === 'connected' || status.kind === 'checking' || status.kind === 'choose'
     ? null
     : reminderDays({ now, saved: savedAt, changed: readTime(CHANGED_KEY), since: readTime(SINCE_KEY), snoozedUntil: snoozed })
 

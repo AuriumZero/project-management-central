@@ -1,0 +1,210 @@
+import { takeBaseline } from './baseline'
+import { addWorkdays } from './calendar'
+import { fromDay, toDay, today } from './dates'
+import { schedule } from './plan'
+import { linkProgram } from './program'
+import { seedState } from './storage'
+import type { AppState, Baseline, BudgetLine, ChangeRequest, Project, Risk, Stakeholder, Task, Ticket } from './types'
+
+/**
+ * Demo mode: a ready-made program of three linked projects that anyone can
+ * open with `?demo` and explore without setting anything up. It lives in its
+ * own storage (this tab only), never in the user's projects or data file.
+ */
+
+/** Where the demo's changes are kept, so a reload doesn't lose them. Cleared when the tab closes. */
+export const DEMO_KEY = 'pmc.demo'
+
+/** Whether this page was opened as the demo (`?demo` in the address). */
+export function isDemoUrl(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).has('demo')
+}
+
+/** The app's address with or without `?demo`, keeping any other query and the hash. */
+export function demoUrl(on: boolean, href = location.href): string {
+  const url = new URL(href)
+  if (on) url.searchParams.set('demo', '')
+  else url.searchParams.delete('demo')
+  // `?demo=` reads worse than `?demo` in the address bar.
+  return url.toString().replace(/([?&]demo)=(?=&|#|$)/, '$1')
+}
+
+function demoStorage(): Storage | undefined {
+  try {
+    return globalThis.sessionStorage
+  } catch {
+    return undefined
+  }
+}
+
+export function loadDemo(parse: (text: string) => AppState | string, storage = demoStorage()): AppState | null {
+  try {
+    const raw = storage?.getItem(DEMO_KEY)
+    if (!raw) return null
+    const parsed = parse(raw)
+    return typeof parsed === 'string' ? null : parsed
+  } catch {
+    return null
+  }
+}
+
+export function saveDemo(state: AppState, storage = demoStorage()): void {
+  try { storage?.setItem(DEMO_KEY, JSON.stringify(state)) } catch { /* the demo still works, it just won't survive a reload */ }
+}
+
+export function clearDemo(storage = demoStorage()): void {
+  try { storage?.removeItem(DEMO_KEY) } catch { /* nothing to clear */ }
+}
+
+/** Project ids in the demo, kept apart from the ids a new user's own projects get. */
+export const DEMO_IDS = { web: 'demo-web', app: 'demo-app', support: 'demo-support' } as const
+
+/**
+ * The demo program, with dates relative to `asOf` so it always looks current:
+ *
+ * - **Website relaunch**: the sample project (plan, tickets, RAID log,
+ *   stakeholders, budget, change requests), with an earlier saved baseline.
+ * - **Mobile app**: waits on the website's design sign-off and launch, shares
+ *   the internal-time IO with it, and is running a little late.
+ * - **Support readiness**: waits on the app's beta.
+ */
+export function demoState(asOf = today()): AppState {
+  const D = (n: number) => fromDay(asOf + n)
+  const base = seedState(asOf)
+  const web0 = base.projects[0]
+  const named = (name: string) => web0.tasks.find((t) => t.name === name)!
+  const review = named('Design review')
+  const launch = named('Launch')
+
+  // Website: add a sign-off milestone the app can wait on, and keep the
+  // kick-off plan as a second baseline to switch to.
+  const signoff: Task = { id: 'w-signoff', name: 'Design sign-off', start: review.end, end: review.end, progress: 0, deps: [{ id: review.id, type: 'FS', lag: 0 }], parentId: '', assignee: 'Morgan', milestone: true }
+  const webTasks = [...web0.tasks]
+  webTasks.splice(webTasks.findIndex((t) => t.name === 'Build'), 0, signoff)
+  const agreed: Baseline = { ...web0.baseline!, id: 'web-agreed', name: 'Agreed plan', tasks: { ...web0.baseline!.tasks, [signoff.id]: shifted(signoff, -2) } }
+  const kickoff: Baseline = {
+    id: 'web-kickoff', name: 'Kick-off plan', saved: D(-21),
+    tasks: Object.fromEntries(Object.entries(agreed.tasks).map(([id, d]) => [id, { start: back(d.start, 1), end: back(d.end, 1) }])),
+  }
+  const web: Project = {
+    ...web0,
+    id: DEMO_IDS.web,
+    name: 'Website relaunch',
+    description: 'New marketing site on a new CMS and hosting. Design is two days behind the agreed plan.',
+    tasks: webTasks,
+    baseline: agreed,
+    savedBaselines: [kickoff],
+  }
+
+  const app = mobileApp(D, launch.id)
+  const support = supportReadiness(D)
+  const linked = linkProgram({
+    v: 3,
+    current: web.id,
+    projects: [web, app, support],
+    program: { name: 'Digital launch', open: true, view: 'dashboard' },
+  })
+  // Baselines for the app and support plans, taken once the cross-project
+  // links have set their dates. The app's build was agreed three days earlier.
+  const projects = linked.projects.map((p) => {
+    if (p.id === DEMO_IDS.app) {
+      const slipped = new Set(['a-build', 'a-beta', 'a-store'])
+      return { ...p, baseline: { id: 'app-agreed', name: 'Agreed plan', ...takeBaseline(p.tasks.map((t) => (slipped.has(t.id) ? { ...t, ...shifted(t, -3) } : t)), D(-12)) } }
+    }
+    if (p.id === DEMO_IDS.support) return { ...p, baseline: { id: 'sup-agreed', name: 'Agreed plan', ...takeBaseline(p.tasks, D(-5)) } }
+    return p
+  })
+  return { ...linked, projects }
+}
+
+/** Dates moved by a number of working days. */
+const back = (date: string, days: number) => fromDay(addWorkdays(toDay(date), -days, 'weekdays'))
+const shifted = (t: Pick<Task, 'start' | 'end'>, days: number) => ({ start: back(t.start, -days), end: back(t.end, -days) })
+
+type Day = (n: number) => string
+
+function project(id: string, name: string, key: string, description: string, tasks: Task[]): Project {
+  return { id, name, key, description, tasks: schedule(tasks, 'weekdays'), tickets: [], risks: [], seq: 0, view: 'dashboard', zoom: 'day', workWeek: 'weekdays' }
+}
+
+function maker(D: Day) {
+  const task = (id: string, name: string, start: number, end: number, extra: Partial<Task> = {}): Task =>
+    ({ id, name, start: D(start), end: D(end), progress: 0, deps: [], parentId: '', assignee: '', ...extra })
+  const ticket = (id: string, num: number, title: string, status: Ticket['status'], priority: Ticket['priority'], type: Ticket['type'], taskId: string, due?: number, description = ''): Ticket =>
+    ({ id, num, title, status, priority, type, taskId, due: due == null ? '' : D(due), description, created: D(-10) })
+  const item = (id: string, kind: Risk['kind'], name: string, impact: Risk['impact'], likelihood: number, notes: string, extra: Partial<Risk> = {}): Risk =>
+    ({ id, kind, name, impact, likelihood, notes, logged: D(-10), ...extra })
+  const person = (id: string, name: string, role: string, influence: Stakeholder['influence'], interest: Stakeholder['interest'], owns: string[], affectedBy: string[], notes = ''): Stakeholder =>
+    ({ id, name, role, contact: '', influence, interest, owns, affectedBy, notes })
+  const line = (id: string, ref: string, kind: BudgetLine['kind'], vendor: string, approved: number, committed: number, spent: number, tasks: string[], notes = ''): BudgetLine =>
+    ({ id, ref, kind, vendor, approved, committed, spent, tasks, ...(notes ? { notes } : {}) })
+  return { task, ticket, item, person, line }
+}
+
+function mobileApp(D: Day, webLaunch: string): Project {
+  const { task, ticket, item, person, line } = maker(D)
+  const fs = (id: string, lag = 0) => ({ id, type: 'FS' as const, lag })
+  const p = project(DEMO_IDS.app, 'Mobile app', 'APP', 'iOS and Android app for ordering and order tracking, launching after the new website.', [
+    task('a-research', 'User research', -8, 1, { progress: 80, assignee: 'Priya', status: 'in-progress' }),
+    task('a-design', 'App design', -3, 6, { progress: 30, assignee: 'Priya', deps: [{ id: 'a-research', type: 'SS', lag: 4 }] }),
+    task('a-build', 'Build app screens', 7, 24, { assignee: 'Alex', deps: [fs('a-design')], waitsOn: [{ project: DEMO_IDS.web, task: 'w-signoff', lag: 0 }] }),
+    task('a-api', 'Order tracking API', 3, 18, { progress: 10, assignee: 'Jordan', status: 'in-progress' }),
+    task('a-beta', 'Beta release', 25, 25, { milestone: true, deps: [fs('a-build'), fs('a-api')] }),
+    task('a-store', 'App store launch', 32, 32, { milestone: true, deps: [fs('a-beta', 5)], waitsOn: [{ project: DEMO_IDS.web, task: webLaunch, lag: 2 }] }),
+  ])
+  p.tickets = [
+    ticket('at1', 1, 'Recruit eight beta testers', 'done', 'medium', 'task', 'a-research'),
+    ticket('at2', 2, 'Summarise research findings', 'doing', 'high', 'task', 'a-research', 1),
+    ticket('at3', 3, 'Order history screen design', 'todo', 'medium', 'feature', 'a-design', 5),
+    ticket('at4', 4, 'Push notification permission flow', 'backlog', 'medium', 'feature', 'a-build', 20),
+    ticket('at5', 5, 'Tracking API times out on slow networks', 'doing', 'high', 'bug', 'a-api', -1, 'Seen in the prototype on 3G. Needs a retry with backoff.'),
+    ticket('at6', 6, 'Set up TestFlight and Play internal testing', 'todo', 'low', 'chore', 'a-beta', 22),
+  ]
+  p.seq = 6
+  p.risks = [
+    item('ar1', 'risk', 'App store review takes longer than a week', 'high', 40, 'Submit a test build early so the first review isn\'t on the critical path.', { due: D(26) }),
+    item('ar2', 'issue', 'Tracking API is slower than the app needs', 'medium', 100, 'Prototype calls take 3–4 seconds. Jordan is adding caching.', { due: D(4) }),
+    item('ar3', 'assumption', 'Customers will allow push notifications', 'medium', 40, 'Order updates rely on them. Check opt-in rate in the beta.', { due: D(28) }),
+    item('ar4', 'decision', 'Native or cross-platform build', 'high', 50, 'Cross-platform is cheaper; native feels better. Needed before the build starts.', { due: D(5) }),
+    item('ar5', 'dependency', 'Design sign-off from the website team', 'high', 50, 'App screens reuse the new website\'s design system.', { task: 'a-build' }),
+  ]
+  p.stakeholders = [
+    person('as1', 'Morgan Reyes', 'Marketing director (sponsor)', 'high', 'high', ['a-store'], ['a-beta'], 'Same sponsor as the website.'),
+    person('as2', 'Beta testers', 'Eight customers from the loyalty scheme', 'low', 'high', [], ['a-beta'], 'Promised early access and a voucher.'),
+    person('as3', 'Taylor Brooks', 'Head of engineering', 'high', 'medium', ['a-api'], ['a-build']),
+  ]
+  // Shares the internal-time IO with the website, so the program budget shows one line with both shares.
+  p.budget = [
+    line('ab1', 'IO-7731', 'io', 'Internal team time: app research and API', 14000, 0, 4600, ['a-research', 'a-api']),
+    line('ab2', 'PO-40290', 'po', 'Litware mobile studio', 32000, 28000, 4000, ['a-design', 'a-build'], 'Fixed price, paid in three milestones. The first is paid; the rest is committed.'),
+    line('ab3', 'PO-40302', 'po', 'Apple and Google developer accounts', 500, 0, 125, ['a-store']),
+  ]
+  const changes: ChangeRequest[] = [
+    {
+      id: 'ac1', num: 1, title: 'Add Apple Pay and Google Pay', kind: 'scope', description: 'Faster checkout in the app. The studio quotes $6,000 and four extra days of build.',
+      requester: 'Morgan Reyes', raised: D(-2), cost: 6000, days: 4, status: 'proposed', tasks: ['a-build'], line: 'ab2', history: [{ on: D(-2), field: 'raised' }],
+    },
+  ]
+  p.changes = changes
+  return p
+}
+
+function supportReadiness(D: Day): Project {
+  const { task, ticket, item, person, line } = maker(D)
+  const p = project(DEMO_IDS.support, 'Support readiness', 'SUP', 'Help articles and training so the support team is ready for the app beta.', [
+    task('s-articles', 'Write help articles', 10, 18, { assignee: 'Jordan', waitsOn: [{ project: DEMO_IDS.app, task: 'a-beta', lag: 0 }] }),
+    task('s-train', 'Train support team', 19, 22, { assignee: 'Casey', deps: [{ id: 's-articles', type: 'FS', lag: 0 }] }),
+    task('s-ready', 'Support ready', 23, 23, { milestone: true, deps: [{ id: 's-train', type: 'FS', lag: 0 }] }),
+  ])
+  p.tickets = [
+    ticket('st1', 1, 'List the top 20 questions from the old site', 'todo', 'medium', 'task', 's-articles', 12),
+    ticket('st2', 2, 'Book training room for two sessions', 'backlog', 'low', 'chore', 's-train', 17),
+  ]
+  p.seq = 2
+  p.risks = [
+    item('sr1', 'risk', 'Support team busy with holiday peak during training', 'medium', 50, 'Split training into two shorter sessions.', { due: D(19) }),
+  ]
+  p.stakeholders = [person('ss1', 'Customer support team', 'Answers customer questions', 'low', 'high', [], ['s-train', 's-ready'])]
+  p.budget = [line('sb1', 'IO-7731', 'io', 'Internal team time: support training', 3000, 0, 0, ['s-train'])]
+  return p
+}
