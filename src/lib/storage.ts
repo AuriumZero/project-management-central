@@ -316,7 +316,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' || p.view === 'resources' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' || p.view === 'resources' || p.view === 'calendar' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
