@@ -3,6 +3,8 @@ import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDial
 import { BudgetLineDialog, BudgetView } from './components/Budget'
 import { ChangeDialog, ChangeLog } from './components/Changes'
 import { Dashboard } from './components/Dashboard'
+import { DemoBanner, DemoPanel } from './components/Demo'
+import type { DemoStop } from './components/Demo'
 import { EarnedValuePanel } from './components/EarnedValue'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
@@ -18,6 +20,7 @@ import { isFiltered, NO_FILTERS } from './components/TicketBoard'
 import type { DueFilter, TicketFilters } from './components/TicketBoard'
 import type { WorkWeek } from './lib/calendar'
 import { formatDay, today } from './lib/dates'
+import { clearDemo, DEMO_IDS, demoState, demoUrl, isDemoUrl, loadDemo, saveDemo } from './lib/demo'
 import { projectStats } from './lib/schedule'
 import { hasProgram, programName, programOpen } from './lib/program'
 import { applyTheme, loadTheme, saveTheme, shownTheme, THEMES } from './lib/theme'
@@ -111,8 +114,16 @@ function newlyFinished(before: Project | undefined, after: Project | undefined):
     .filter((x) => x.open > 0)
 }
 
-export default function App({ initialState, fileAccess }: { initialState?: AppState; fileAccess?: boolean }) {
-  const [history, dispatch] = useReducer(historyReducer, initialState, (init) => initHistory(init ?? loadState() ?? seedState()))
+interface AppProps {
+  initialState?: AppState
+  fileAccess?: boolean
+  /** The demo program, kept apart from the user's own data. On when the address has `?demo`. */
+  demo?: boolean
+}
+
+export default function App({ initialState, fileAccess, demo = isDemoUrl() }: AppProps) {
+  const [history, dispatch] = useReducer(historyReducer, initialState, (init) =>
+    initHistory(init ?? (demo ? loadDemo(parseBackup) ?? demoState() : loadState() ?? seedState())))
   const state = history.present
   const [details, setDetails] = useState(initialDetails)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -135,7 +146,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
 
   const toast = useCallback((message: string, action?: ToastState['action']) => setToastMsg({ message, action }), [])
   const closeDialog = useCallback(() => setDialog(null), [])
-  const dataFile = useDataFile({ state, replaceAll, toast, supported: fileAccess })
+  const dataFile = useDataFile({ state, replaceAll, toast, supported: fileAccess, off: demo })
 
   useEffect(() => {
     if (!toastMsg) return
@@ -144,11 +155,13 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
   }, [toastMsg])
 
   useEffect(() => {
+    // The demo never writes over the user's own projects.
+    if (demo) return saveDemo(state)
     if (!saveState(state) && !warnedStorage.current) {
       warnedStorage.current = true
       toast('This browser is not saving changes. Back up your data before closing.')
     }
-  }, [state, toast])
+  }, [state, toast, demo])
 
   // A deliverable belongs to one project: drop it when switching.
   const projectId = project?.id
@@ -274,6 +287,40 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
 
   const dialogProps = { dispatch, onClose: closeDialog, toast }
 
+  const leaveDemo = () => {
+    clearDemo()
+    location.assign(demoUrl(false))
+  }
+  const resetDemo = () => {
+    clearDemo()
+    setDialog(null)
+    replaceAll(demoState())
+    toast('The demo is back to how it started.')
+  }
+  /** Opens one of the places the demo banner points to. */
+  const goDemo = (stop: DemoStop) => {
+    setDialog(null)
+    if (stop === 'program' || stop === 'timeline') return dispatch({ type: 'openProgram', view: stop === 'program' ? 'dashboard' : 'timeline' })
+    const web = state.projects.find((p) => p.id === DEMO_IDS.web) ?? state.projects[0]
+    if (!web) return
+    selectProject(web.id)
+    if (stop === 'critical') {
+      setCritical(() => true)
+      setShowBaseline(() => true)
+      dispatch({ type: 'setView', view: 'gantt' })
+    } else if (stop === 'raid') {
+      dispatch({ type: 'setView', view: 'risks' })
+    } else if (stop === 'earned') {
+      setEarned(() => true)
+      dispatch({ type: 'setView', view: 'budget' })
+    } else if (stop === 'changes') {
+      dispatch({ type: 'setView', view: 'changes' })
+    } else {
+      dispatch({ type: 'setView', view: 'dashboard' })
+      setDialog({ kind: 'report' })
+    }
+  }
+
   return (
     <div className="app">
       <aside className="rail">
@@ -303,6 +350,13 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
         </div>
         <button className="btn" onClick={() => setDialog({ kind: 'project', isNew: true })}>+ New project</button>
         {importButton}
+        {!demo && (
+          <a
+            className="btn demo-link"
+            href={demoUrl(true)}
+            title="A sample program of three linked projects to explore. It opens separately: your own projects aren't changed."
+          >Explore the demo</a>
+        )}
         <div className="rail-foot">
           <div className="rail-prefs">
             <div className="seg" role="group" aria-label="Theme">
@@ -312,8 +366,10 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
             </div>
             <button className="btn ghost small" onClick={() => setDialog({ kind: 'shortcuts' })} title="Keyboard shortcuts (?)" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
           </div>
-          <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />
-          {!isOfflineCopy && (
+          {demo
+            ? <DemoPanel onLeave={leaveDemo} />
+            : <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />}
+          {!isOfflineCopy && !demo && (
             <a
               className="btn ghost small"
               href={`${import.meta.env.BASE_URL}project-management-central-offline.html`}
@@ -341,6 +397,7 @@ export default function App({ initialState, fileAccess }: { initialState?: AppSt
       </aside>
 
       <main className="main">
+        {demo && <DemoBanner onGo={goDemo} onReset={resetDemo} onLeave={leaveDemo} />}
         <ReminderBanner file={dataFile} />
         {showProgram ? (
           <ProgramView

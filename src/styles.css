@@ -688,3 +688,11 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .ev-how ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px }
 .ev-how b { color: var(--fg) }
 .ev-label { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round }
+
+/* Demo mode */
+.demo-banner { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); border-radius: var(--r) }
+.demo-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px }
+.demo-top p { margin: 0; font-size: 13px }
+.demo-top .r { display: flex; gap: 8px }
+.demo-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px }
+.demo-link { text-align: center; text-decoration: none; color: inherit }

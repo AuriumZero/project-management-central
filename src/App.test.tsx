@@ -749,7 +749,8 @@ describe('Status report', () => {
     expect(text.value).toContain('\nASSUMPTIONS\n')
     await user.click(within(dialog).getByLabelText('Decisions needed'))
     expect(text.value).not.toContain('DECISIONS NEEDED')
-    expect(text.value).toContain('\nDEPENDENCIES\n• New hosting account from IT (high impact, needed by Jan 5, 2027 for QA & fixes, in 26 days)')
+    // The sample's dates are relative to today, so the date itself varies.
+    expect(text.value).toMatch(/\nDEPENDENCIES\n• New hosting account from IT \(high impact, needed by [A-Z][a-z]{2} \d+(, \d{4})? for QA & fixes, in \d+ days\)/)
     await user.click(within(dialog).getByLabelText('Dependencies'))
     expect(text.value).not.toContain('DEPENDENCIES')
 
