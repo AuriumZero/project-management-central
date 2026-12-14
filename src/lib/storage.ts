@@ -7,8 +7,9 @@ import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LESSON_AREAS, LESSON_KINDS, LIN
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
 import { keepChangeLinks } from './changes'
-import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Person, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
+import { clampAllocation, clampCapacity } from './resources'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
 export const STORAGE_KEY = 'pmc.v1'
@@ -205,6 +206,9 @@ export function parseBackup(text: string): AppState | string {
         deps: (Array.isArray(t.deps) ? t.deps : []).map(parseDependency).filter((d): d is Dependency => d !== null),
         parentId: str(t.parentId),
         assignee: str(t.assignee),
+        // Full time unless set; files saved before allocations existed have none.
+        ...(typeof t.allocation === 'number' && Number.isFinite(t.allocation) && clampAllocation(t.allocation) < 100
+          ? { allocation: clampAllocation(t.allocation) } : {}),
         milestone: Boolean(t.milestone),
         collapsed: Boolean(t.collapsed),
         notes: str(t.notes),
@@ -312,7 +316,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' || p.view === 'resources' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
@@ -335,10 +339,14 @@ export function parseBackup(text: string): AppState | string {
   // Files saved before programs had no links between projects; links that
   // point at something missing, or would make a loop, are dropped.
   const templates = (Array.isArray(data.templates) ? data.templates : []).filter(isObj).map(parseTemplate)
-  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}) })
+  // Files saved before capacities existed have none: everyone is full time.
+  const people: Person[] = (Array.isArray(data.people) ? data.people : []).filter(isObj)
+    .filter((x) => str(x.name).trim() && Number.isFinite(Number(x.capacity)))
+    .map((x) => ({ name: str(x.name).trim(), capacity: clampCapacity(Number(x.capacity)) }))
+  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}), ...(people.length ? { people } : {}) })
 }
 
-const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons']
+const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons', 'resources']
 
 const CLOSE_CHECKS: readonly CloseCheck[] = ['deliverables', 'tickets', 'raid', 'changes', 'budget', 'lessons']
 

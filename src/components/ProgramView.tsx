@@ -14,6 +14,7 @@ import type { ChartRow } from '../lib/schedule'
 import { HEALTH_NAMES, HEALTHS } from '../lib/statusReport'
 import type { Health } from '../lib/statusReport'
 import { RISK_KINDS, ZOOMS } from '../lib/types'
+import { ResourceView } from './Resources'
 import type { AppState, Project, ProgramView as ProgramTab, Risk, RiskKind, Task, View, Zoom } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { Field, FormError, Modal } from './Modal'
@@ -51,6 +52,7 @@ const TABS: ReadonlyArray<readonly [ProgramTab, string]> = [
   ['dependencies', 'Dependencies'],
   ['budget', 'Budget'],
   ['lessons', 'Lessons'],
+  ['resources', 'Resources'],
 ]
 
 const ZOOM_KEY = 'pmc.ui.programZoom'
@@ -151,6 +153,8 @@ export function ProgramView({ state, dispatch, onOpenProject, onOpenTask, onRena
         <ProgramBudgetView state={state} asOf={asOf} onOpenProject={(id) => onOpenProject(id, 'budget')} />
       ) : tab === 'lessons' ? (
         <ProgramLessons state={state} onOpenProject={onOpenProject} />
+      ) : tab === 'resources' ? (
+        <ResourceView state={state} dispatch={dispatch} onOpenTask={onOpenTask} asOf={asOf} />
       ) : (
         <DependencyTable state={state} links={summary.links} day={day} onOpenTask={onOpenTask} />
       )}

@@ -11,6 +11,7 @@ import { EarnedValuePanel } from './components/EarnedValue'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
 import { ProgramDialog, ProgramReportDialog, ProgramView } from './components/ProgramView'
+import { ResourceView } from './components/Resources'
 import type { GanttHandle } from './components/GanttChart'
 import { RiskLog, showRaidItem } from './components/RiskLog'
 import { SearchDialog } from './components/Search'
@@ -57,10 +58,10 @@ type Dialog =
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
-/** Tab order, for the 1–8 shortcuts. */
-const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes', 'closeout']
-/** Program tab order, for 1–5 while the program shows. */
-const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons']
+/** Tab order, for the 1–9 shortcuts. */
+const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes', 'closeout', 'resources']
+/** Program tab order, for 1–6 while the program shows. */
+const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons', 'resources']
 
 /** Whether a key press belongs to a field or dialog rather than to the app. */
 const typingIn = (target: EventTarget | null) =>
@@ -224,7 +225,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return act(() => (showProgram && project ? selectProject(project.id) : dispatch({ type: 'openProgram' })))
     }
     if (showProgram) {
-      const tab = /^[1-5]$/.test(e.key) ? PROGRAM_TABS[Number(e.key) - 1] : undefined
+      const tab = /^[1-6]$/.test(e.key) ? PROGRAM_TABS[Number(e.key) - 1] : undefined
       if (tab) return act(() => dispatch({ type: 'openProgram', view: tab }))
       if (key === 'r') return act(() => setDialog({ kind: 'programReport' }))
       if (e.key === ']' && state.projects[0]) return act(() => selectProject(state.projects[0].id))
@@ -237,7 +238,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return
     }
     if (!project) return
-    const view = /^[1-8]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
+    const view = /^[1-9]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
     if (view) return act(() => dispatch({ type: 'setView', view }))
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
     if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
@@ -463,9 +464,10 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 <button role="tab" aria-selected={project.view === 'budget'} onClick={() => dispatch({ type: 'setView', view: 'budget' })}>Budget</button>
                 <button role="tab" aria-selected={project.view === 'changes'} onClick={() => dispatch({ type: 'setView', view: 'changes' })}>Changes</button>
                 <button role="tab" aria-selected={project.view === 'closeout'} onClick={() => dispatch({ type: 'setView', view: 'closeout' })}>Close-out</button>
+                <button role="tab" aria-selected={project.view === 'resources'} onClick={() => dispatch({ type: 'setView', view: 'resources' })}>Resources</button>
               </div>
               <div className="tools">
-                {project.view === 'dashboard' || project.view === 'closeout' ? null : project.view === 'board' ? (
+                {project.view === 'dashboard' || project.view === 'closeout' || project.view === 'resources' ? null : project.view === 'board' ? (
                   <>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
@@ -556,7 +558,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       <button
                         aria-pressed={flags}
                         onClick={() => setFlags((v) => !v)}
-                        title="Flag tasks that are past their finish date, and tasks finishing later than the baseline"
+                        title="Flag tasks that are past their finish date, tasks finishing later than the baseline, and tasks whose assignee is booked for more than a full day"
                       >Flags</button>
                     </div>
                     <div className="seg" role="group" aria-label="History">
@@ -652,6 +654,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 : <BudgetView project={project} program={state} onEdit={(line) => setDialog({ kind: 'budget', line })} />
             ) : project.view === 'closeout' ? (
               <CloseoutView ref={closeout} project={project} dispatch={dispatch} toast={toast} onView={(view) => { if (view === 'budget') setEarned(() => false); dispatch({ type: 'setView', view }) }} />
+            ) : project.view === 'resources' ? (
+              <ResourceView state={state} dispatch={dispatch} project={project} onOpenTask={(id, task) => { selectProject(id); setDialog({ kind: 'task', task }) }} />
             ) : project.view === 'changes' ? (
               <ChangeLog project={project} onEdit={(change) => setDialog({ kind: 'change', change })} />
             ) : project.view === 'stakeholders' ? (
