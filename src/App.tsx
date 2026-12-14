@@ -2,6 +2,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { BudgetLineDialog, BudgetView } from './components/Budget'
 import { ChangeDialog, ChangeLog } from './components/Changes'
+import { CloseoutView } from './components/Closeout'
+import type { CloseoutHandle } from './components/Closeout'
 import { Dashboard } from './components/Dashboard'
 import { DemoBanner, DemoPanel } from './components/Demo'
 import type { DemoStop } from './components/Demo'
@@ -53,10 +55,10 @@ type Dialog =
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
-/** Tab order, for the 1–7 shortcuts. */
-const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes']
-/** Program tab order, for 1–4 while the program shows. */
-const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget']
+/** Tab order, for the 1–8 shortcuts. */
+const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes', 'closeout']
+/** Program tab order, for 1–5 while the program shows. */
+const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons']
 
 /** Whether a key press belongs to a field or dialog rather than to the app. */
 const typingIn = (target: EventTarget | null) =>
@@ -140,6 +142,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
+  const closeout = useRef<CloseoutHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const importInput = useRef<HTMLInputElement>(null)
   const warnedStorage = useRef(false)
@@ -218,7 +221,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return act(() => (showProgram && project ? selectProject(project.id) : dispatch({ type: 'openProgram' })))
     }
     if (showProgram) {
-      const tab = /^[1-4]$/.test(e.key) ? PROGRAM_TABS[Number(e.key) - 1] : undefined
+      const tab = /^[1-5]$/.test(e.key) ? PROGRAM_TABS[Number(e.key) - 1] : undefined
       if (tab) return act(() => dispatch({ type: 'openProgram', view: tab }))
       if (key === 'r') return act(() => setDialog({ kind: 'programReport' }))
       if (e.key === ']' && state.projects[0]) return act(() => selectProject(state.projects[0].id))
@@ -231,7 +234,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return
     }
     if (!project) return
-    const view = /^[1-7]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
+    const view = /^[1-8]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
     if (view) return act(() => dispatch({ type: 'setView', view }))
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
     if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
@@ -242,6 +245,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       else if (project.view === 'stakeholders') act(() => setDialog({ kind: 'stakeholder' }))
       else if (project.view === 'budget') act(() => setDialog({ kind: 'budget' }))
       else if (project.view === 'changes') act(() => setDialog({ kind: 'change' }))
+      else if (project.view === 'closeout') act(() => closeout.current?.addLesson())
     }
   }
   useEffect(() => {
@@ -368,6 +372,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               <button key={p.id} className={`pitem${hasProgram(state) ? ' in-program' : ''}`} aria-current={!showProgram && p === project} onClick={() => selectProject(p.id)}>
                 <span className="key">{p.key}</span>
                 <span className="nm">{p.name}</span>
+                {p.closeout?.closed && <span className="closed-tag">Closed</span>}
               </button>
             ))}
             {state.projects.length === 0 && <div className="note">No projects yet.</div>}
@@ -454,9 +459,10 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
                 <button role="tab" aria-selected={project.view === 'budget'} onClick={() => dispatch({ type: 'setView', view: 'budget' })}>Budget</button>
                 <button role="tab" aria-selected={project.view === 'changes'} onClick={() => dispatch({ type: 'setView', view: 'changes' })}>Changes</button>
+                <button role="tab" aria-selected={project.view === 'closeout'} onClick={() => dispatch({ type: 'setView', view: 'closeout' })}>Close-out</button>
               </div>
               <div className="tools">
-                {project.view === 'dashboard' ? null : project.view === 'board' ? (
+                {project.view === 'dashboard' || project.view === 'closeout' ? null : project.view === 'board' ? (
                   <>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
@@ -636,6 +642,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               earned
                 ? <EarnedValuePanel project={project} asOf={today()} onLines={() => setEarned(() => false)} />
                 : <BudgetView project={project} program={state} onEdit={(line) => setDialog({ kind: 'budget', line })} />
+            ) : project.view === 'closeout' ? (
+              <CloseoutView ref={closeout} project={project} dispatch={dispatch} toast={toast} onView={(view) => { if (view === 'budget') setEarned(() => false); dispatch({ type: 'setView', view }) }} />
             ) : project.view === 'changes' ? (
               <ChangeLog project={project} onEdit={(change) => setDialog({ kind: 'change', change })} />
             ) : project.view === 'stakeholders' ? (

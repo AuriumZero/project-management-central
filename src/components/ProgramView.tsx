@@ -24,6 +24,7 @@ import { flagText, isFlagged, money, programBudget, refLabel, shareText } from '
 import { changeId, daysWaiting, impactText, programChanges } from '../lib/changes'
 import { hasEarnedValue, programEarnedValue, scheduleVerdict } from '../lib/earnedValue'
 import { ChangeStatusPill } from './Changes'
+import { ProgramLessons } from './Closeout'
 import { IndexBadge } from './EarnedValue'
 
 interface ProgramViewProps {
@@ -49,6 +50,7 @@ const TABS: ReadonlyArray<readonly [ProgramTab, string]> = [
   ['timeline', 'Timeline'],
   ['dependencies', 'Dependencies'],
   ['budget', 'Budget'],
+  ['lessons', 'Lessons'],
 ]
 
 const ZOOM_KEY = 'pmc.ui.programZoom'
@@ -147,6 +149,8 @@ export function ProgramView({ state, dispatch, onOpenProject, onOpenTask, onRena
         <ProgramTimeline state={state} zoom={zoom} critical={critical === 'on'} asOf={asOf} onOpenProject={onOpenProject} onOpenTask={onOpenTask} />
       ) : tab === 'budget' ? (
         <ProgramBudgetView state={state} asOf={asOf} onOpenProject={(id) => onOpenProject(id, 'budget')} />
+      ) : tab === 'lessons' ? (
+        <ProgramLessons state={state} onOpenProject={onOpenProject} />
       ) : (
         <DependencyTable state={state} links={summary.links} day={day} onOpenTask={onOpenTask} />
       )}

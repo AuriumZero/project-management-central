@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -240,6 +240,51 @@ export interface ChangeEvent {
   by?: string
 }
 
+/** One step on the project closure checklist. */
+export interface CloseItem {
+  id: string
+  text: string
+  /** The day it was ticked off. */
+  done?: ISODate
+  /** A standard step whose state the app can see, e.g. open tickets. See `closeout`. */
+  check?: CloseCheck
+}
+
+/** Standard closure steps the app can check against the project's own data. */
+export type CloseCheck = 'deliverables' | 'tickets' | 'raid' | 'changes' | 'budget' | 'lessons'
+
+/** Closing the project: the closure checklist, and when and how it closed. */
+export interface Closeout {
+  checklist: CloseItem[]
+  /** The day the project was closed. Absent while it is still running. */
+  closed?: ISODate
+  /** A closing note: the outcome, what was handed over and to whom. */
+  summary?: string
+}
+
+export type LessonKind = 'keep' | 'change'
+export type LessonArea = 'schedule' | 'budget' | 'scope' | 'quality' | 'people' | 'communication' | 'vendors' | 'process' | 'tools'
+
+/**
+ * A lesson learned: something to repeat (`keep`) or do differently next time
+ * (`change`). Logged during the project or at close-out, and rolled up across
+ * the program.
+ */
+export interface Lesson {
+  id: string
+  /** What happened, in a line. */
+  title: string
+  kind: LessonKind
+  area: LessonArea
+  /** The detail: what happened and why. */
+  detail: string
+  /** What to do next time. */
+  action: string
+  /** Who raised it. */
+  by: string
+  logged: ISODate
+}
+
 /** The plan as it was when you saved a baseline, to measure slippage against. */
 export interface Baseline {
   /** Set once a project keeps more than one baseline. */
@@ -281,9 +326,13 @@ export interface Project {
   budget?: BudgetLine[]
   /** The change request log. Absent until the first one is raised. */
   changes?: ChangeRequest[]
+  /** The closure checklist and closing date. Absent until the checklist is first changed. */
+  closeout?: Closeout
+  /** The lessons learned log. Absent until the first lesson is logged. */
+  lessons?: Lesson[]
 }
 
-export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget'
+export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget' | 'lessons'
 
 /**
  * The file as a whole is the program: every project in it belongs. The
@@ -383,3 +432,18 @@ export const CHANGE_STATUSES: ReadonlyArray<readonly [ChangeStatus, string]> = [
   ['rejected', 'Rejected'],
 ]
 export const ZOOMS: readonly Zoom[] = ['day', 'week', 'month']
+export const LESSON_KINDS: ReadonlyArray<readonly [LessonKind, string]> = [
+  ['keep', 'Went well'],
+  ['change', 'To improve'],
+]
+export const LESSON_AREAS: ReadonlyArray<readonly [LessonArea, string]> = [
+  ['schedule', 'Schedule'],
+  ['budget', 'Budget'],
+  ['scope', 'Scope'],
+  ['quality', 'Quality'],
+  ['people', 'People and resourcing'],
+  ['communication', 'Communication'],
+  ['vendors', 'Vendors'],
+  ['process', 'Process'],
+  ['tools', 'Tools'],
+]
