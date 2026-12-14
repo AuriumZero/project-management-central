@@ -168,6 +168,8 @@ export function ChangeLog({ project, onEdit, asOf = today() }: LogProps) {
 interface DialogProps {
   project: Project
   change?: ChangeRequest
+  /** Fills in a new change request, e.g. from a schedule what-if. */
+  preset?: Partial<ChangeRequest>
   dispatch: Dispatch<Action>
   onClose: () => void
   toast: (message: string) => void
@@ -176,11 +178,11 @@ interface DialogProps {
 }
 
 /** Raises a change request, edits one, or approves, rejects or reopens it. */
-export function ChangeDialog({ project, change, dispatch, onClose, toast, todayDate = fromDay(today()) }: DialogProps) {
+export function ChangeDialog({ project, change, preset, dispatch, onClose, toast, todayDate = fromDay(today()) }: DialogProps) {
   const isNew = !change
   const [draft, setDraft] = useState<ChangeRequest>(() => change ?? {
     id: makeId(), num: nextChangeNum(project.changes), title: '', kind: 'scope', description: '', requester: '',
-    raised: todayDate, cost: 0, days: 0, status: 'proposed',
+    raised: todayDate, cost: 0, days: 0, status: 'proposed', ...preset,
   })
   const [cost, setCost] = useState(draft.cost ? String(draft.cost) : '')
   const [days, setDays] = useState(draft.days ? String(draft.days) : '')

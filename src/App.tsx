@@ -35,6 +35,8 @@ import type { AppState, BudgetLine, ChangeRequest, Project, ProgramView as Progr
 import type { Hit } from './lib/search'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
+import { useWhatIf } from './state/useWhatIf'
+import { WhatIfPanel } from './components/WhatIf'
 import { useDataFile } from './state/useDataFile'
 import { currentProject } from './state/reducer'
 
@@ -44,7 +46,7 @@ type Dialog =
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
   | { kind: 'stakeholder'; stakeholder?: Stakeholder }
   | { kind: 'budget'; line?: BudgetLine }
-  | { kind: 'change'; change?: ChangeRequest }
+  | { kind: 'change'; change?: ChangeRequest; preset?: Partial<ChangeRequest> }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'report' }
@@ -130,6 +132,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const [history, dispatch] = useReducer(historyReducer, initialState, (init) =>
     initHistory(init ?? (demo ? loadDemo(parseBackup) ?? demoState() : loadState() ?? seedState())))
   const state = history.present
+  const whatIf = useWhatIf(state, dispatch)
   const [details, setDetails] = useState(initialDetails)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [filters, setFilters] = useState<TicketFilters>(NO_FILTERS)
@@ -209,7 +212,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     if (e.ctrlKey || e.metaKey) {
       if (e.altKey || (key !== 'z' && key !== 'y')) return
       e.preventDefault()
-      dispatch({ type: key === 'y' || e.shiftKey ? 'redo' : 'undo' })
+      whatIf.dispatch({ type: key === 'y' || e.shiftKey ? 'redo' : 'undo' })
       return
     }
     if (e.altKey) return
@@ -540,6 +543,11 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                         title="Highlight the tasks that set the finish date: if any of them slips, the project finishes later"
                       >Critical path</button>
                       <button
+                        aria-pressed={whatIf.active}
+                        onClick={whatIf.active ? whatIf.discard : whatIf.start}
+                        title="Try slipping a task and see how the finish and critical path move, before you change the plan"
+                      >What-if</button>
+                      <button
                         aria-pressed={!!project.baseline && showBaseline}
                         aria-haspopup="dialog"
                         onClick={() => setDialog({ kind: 'baseline' })}
@@ -552,8 +560,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       >Flags</button>
                     </div>
                     <div className="seg" role="group" aria-label="History">
-                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
+                      <button disabled={whatIf.active ? !whatIf.changes.length : !history.past.length} onClick={() => whatIf.dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
+                      <button disabled={whatIf.active || !history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
                     <button className="btn hide-narrow" aria-pressed={details} onClick={() => setDetails((d) => !d)}>
                       {details ? 'Hide columns' : 'Show columns'}
@@ -651,25 +659,28 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
             ) : project.view === 'risks' ? (
               <RiskLog ref={risks} project={project} dispatch={dispatch} toast={toast} />
             ) : (
+              <>
+              {whatIf.active && <WhatIfPanel state={state} project={project} whatIf={whatIf} onRaiseChange={(preset) => setDialog({ kind: 'change', preset })} />}
               <GanttChart
                 ref={gantt}
-                project={project}
-                dispatch={dispatch}
+                project={whatIf.chartProject(project)}
+                dispatch={whatIf.dispatch}
                 onEditTask={(task) => setDialog({ kind: 'task', task })}
                 toast={toast}
                 details={details}
-                critical={critical}
-                showBaseline={showBaseline}
+                critical={critical || whatIf.active}
+                showBaseline={showBaseline || whatIf.active}
                 flags={flags}
-                program={state}
+                program={whatIf.preview}
               />
+              </>
             )}
           </>
         )}
       </main>
 
       {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} templates={state.templates} />}
-      {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} project={project} task={dialog.task} program={state} />}
+      {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} dispatch={whatIf.dispatch} project={currentProject(whatIf.preview) ?? project} task={dialog.task} program={whatIf.preview} />}
       {dialog?.kind === 'program' && <ProgramDialog state={state} dispatch={dispatch} onClose={closeDialog} />}
       {dialog?.kind === 'programReport' && <ProgramReportDialog state={state} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
@@ -679,7 +690,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}
-      {dialog?.kind === 'change' && project && <ChangeDialog {...dialogProps} project={project} change={dialog.change} />}
+      {dialog?.kind === 'change' && project && <ChangeDialog {...dialogProps} project={project} change={dialog.change} preset={dialog.preset} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       <ChooseDataDialog file={dataFile} />
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}
