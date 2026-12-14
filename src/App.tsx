@@ -10,7 +10,8 @@ import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/Da
 import { GanttChart } from './components/GanttChart'
 import { ProgramDialog, ProgramReportDialog, ProgramView } from './components/ProgramView'
 import type { GanttHandle } from './components/GanttChart'
-import { RiskLog } from './components/RiskLog'
+import { RiskLog, showRaidItem } from './components/RiskLog'
+import { SearchDialog } from './components/Search'
 import { ShortcutsDialog } from './components/Shortcuts'
 import { StatusReportDialog } from './components/StatusReport'
 import { StakeholderDialog, StakeholderRegister } from './components/StakeholderRegister'
@@ -29,6 +30,7 @@ import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
 import type { AppState, BudgetLine, ChangeRequest, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
+import type { Hit } from './lib/search'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -47,6 +49,7 @@ type Dialog =
   | { kind: 'program' }
   | { kind: 'programReport' }
   | { kind: 'shortcuts' }
+  | { kind: 'search' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
@@ -193,8 +196,13 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   // fire while typing in a field or with a dialog open.
   const onShortcut = useRef<(e: KeyboardEvent) => void>(() => {})
   onShortcut.current = (e: KeyboardEvent) => {
-    if (typingIn(e.target) || dialog) return
     const key = e.key.toLowerCase()
+    // Search opens from anywhere, even a field, unless a dialog is up.
+    if ((e.ctrlKey || e.metaKey) && key === 'k' && !e.altKey && !dialog) {
+      e.preventDefault()
+      return setDialog({ kind: 'search' })
+    }
+    if (typingIn(e.target) || dialog) return
     if (e.ctrlKey || e.metaKey) {
       if (e.altKey || (key !== 'z' && key !== 'y')) return
       e.preventDefault()
@@ -204,6 +212,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     if (e.altKey) return
     const act = (run: () => void) => { e.preventDefault(); run() }
     if (e.key === '?') return act(() => setDialog({ kind: 'shortcuts' }))
+    if (e.key === '/') return act(() => setDialog({ kind: 'search' }))
     if (key === 'd') return act(() => setTheme((t) => (shownTheme(t) === 'dark' ? 'light' : 'dark')))
     if (key === 'p' && hasProgram(state)) {
       return act(() => (showProgram && project ? selectProject(project.id) : dispatch({ type: 'openProgram' })))
@@ -244,6 +253,19 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const selectProject = (id: string) => {
     dispatch({ type: 'selectProject', id })
     setFilters({ query: '', type: '' })
+  }
+
+  /** Opens a search result where it lives. */
+  const openHit = (hit: Hit) => {
+    setDialog(null)
+    selectProject(hit.project.id)
+    if (hit.kind === 'task') return setDialog({ kind: 'task', task: hit.item })
+    if (hit.kind === 'raid') showRaidItem(hit.item)
+    const view = ({ ticket: 'board', raid: 'risks', stakeholder: 'stakeholders', change: 'changes' } as const)[hit.kind]
+    dispatch({ type: 'setView', view })
+    if (hit.kind === 'ticket') setDialog({ kind: 'ticket', ticket: hit.item })
+    if (hit.kind === 'stakeholder') setDialog({ kind: 'stakeholder', stakeholder: hit.item })
+    if (hit.kind === 'change') setDialog({ kind: 'change', change: hit.item })
   }
 
   const onRestoreFile = async (file: File | undefined) => {
@@ -325,6 +347,9 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     <div className="app">
       <aside className="rail">
         <div className="brand">Project Management Central<small>Plans · Gantt · Tickets</small></div>
+        <button className="btn search-open" onClick={() => setDialog({ kind: 'search' })} title="Find tasks, tickets, RAID items, stakeholders and change requests (/ or Ctrl+K)" aria-keyshortcuts="/ Control+K">
+          <span>Search</span><kbd aria-hidden="true">/</kbd>
+        </button>
         <div>
           <div className="label" id="projects-label">Projects</div>
           <nav className="plist" aria-labelledby="projects-label">
@@ -642,6 +667,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
+      {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openHit} onClose={closeDialog} />}
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}

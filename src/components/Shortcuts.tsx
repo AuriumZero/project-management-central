@@ -10,6 +10,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
     group: 'Anywhere',
     items: [
       ['?', 'Show this list'],
+      [`/ / ${MOD}+K`, 'Search tasks, tickets, RAID items, stakeholders and change requests'],
       ['1–7', 'Go to a tab: Dashboard, Plan & Gantt, Tickets, RAID log, Stakeholders, Budget, Changes'],
       ['[ / ]', 'Previous or next project'],
       ['P', 'Switch between the program and the project (with two or more projects)'],

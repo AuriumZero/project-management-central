@@ -74,6 +74,20 @@ export const showRaidType = (kind: RiskKind | 'all', order?: RiskOrder) => {
   if (order) { remember(ORDER_KEY, order); remember(SHOW_KEY, 'open') }
 }
 
+/** An item the log should scroll to and put the cursor in when it next opens. */
+let pendingFocus: string | null = null
+
+/**
+ * Makes the RAID log open with one item in view, e.g. from search: every type,
+ * and closed items too when it is closed.
+ */
+export const showRaidItem = (risk: Pick<Risk, 'id' | 'closed'>) => {
+  remember(TYPE_KEY, 'all')
+  const show = remembered(SHOW_KEY, ['open', 'closed', 'all'] as const, 'open')
+  if ((risk.closed && show === 'open') || (!risk.closed && show === 'closed')) remember(SHOW_KEY, 'all')
+  pendingFocus = risk.id
+}
+
 const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 
 /** Rows in the chosen order; ties keep the order they were logged in. `tasks` dates linked dependencies. */
@@ -130,7 +144,7 @@ function pastedValue(column: string, text: string): Partial<Omit<Risk, 'id'>> | 
 export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
   const { risks } = project
   const table = useRef<HTMLTableElement>(null)
-  const [focusId, setFocusId] = useState<string | null>(null)
+  const [focusId, setFocusId] = useState<string | null>(() => { const id = pendingFocus; pendingFocus = null; return id })
   const [sort, setSort] = useState<Sort | null>(null)
   const [show, setShowState] = useState<Show>(() => remembered(SHOW_KEY, ['open', 'closed', 'all'] as const, 'open'))
   const [order, setOrderState] = useState<RiskOrder>(() => remembered(ORDER_KEY, RISK_ORDERS.map(([o]) => o), 'own'))
@@ -287,6 +301,7 @@ export function RiskLog({ project, dispatch, toast, ref }: RiskLogProps) {
     if (!focusId) return
     const input = table.current?.querySelector<HTMLInputElement>(`[data-id="${focusId}"] .r-name input`)
     if (!input) return
+    input.scrollIntoView?.({ block: 'center' })
     input.focus()
     input.select()
     setFocusId(null)
