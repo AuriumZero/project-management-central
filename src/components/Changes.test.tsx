@@ -53,12 +53,12 @@ describe('Change requests', () => {
     await user.click(screen.getByRole('tab', { name: 'Budget' }))
     await user.click(screen.getByRole('button', { name: 'Lines' }))
     const budget = screen.getByRole('table', { name: 'Budget lines' })
-    expect(within(budget).getByRole('button', { name: 'PO-40218' }).closest('tr')).toHaveTextContent('$20,000')
+    expect(within(budget).getByLabelText('Approved for PO-40218')).toHaveValue('$20,000')
     // One undo takes back the approval, budget and baseline together.
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     expect(screen.getByRole('button', { name: 'Cookie consent banner' }).closest('tr')).toHaveTextContent('Proposed')
     await user.click(screen.getByRole('tab', { name: 'Budget' }))
-    expect(within(screen.getByRole('table', { name: 'Budget lines' })).getByRole('button', { name: 'PO-40218' }).closest('tr')).toHaveTextContent('$18,000')
+    expect(within(screen.getByRole('table', { name: 'Budget lines' })).getByLabelText('Approved for PO-40218')).toHaveValue('$18,000')
   })
 
   it('shows waiting changes and earned value on the dashboard', async () => {

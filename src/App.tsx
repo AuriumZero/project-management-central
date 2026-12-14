@@ -657,7 +657,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
             ) : project.view === 'budget' ? (
               earned
                 ? <EarnedValuePanel project={project} asOf={today()} onLines={() => setEarned(() => false)} />
-                : <BudgetView project={project} program={state} onEdit={(line) => setDialog({ kind: 'budget', line })} />
+                : <BudgetView project={project} program={state} dispatch={dispatch} toast={toast} onEdit={(line) => setDialog({ kind: 'budget', line })} />
             ) : project.view === 'closeout' ? (
               <CloseoutView ref={closeout} project={project} dispatch={dispatch} toast={toast} onView={(view) => { if (view === 'budget') setEarned(() => false); dispatch({ type: 'setView', view }) }} />
             ) : project.view === 'resources' ? (
