@@ -25,6 +25,9 @@ export type Hit = { project: Project; ref: string; title: string; detail: string
   | { kind: 'change'; item: ChangeRequest }
 )
 
+/** What a result points at: enough to open it. */
+export type Target = Hit extends infer H ? (H extends Hit ? Pick<H, 'kind' | 'item' | 'project'> : never) : never
+
 export interface SearchFilters {
   /** Kinds to include. Empty means every kind. */
   kinds: HitKind[]

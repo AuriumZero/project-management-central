@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout' | 'resources'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout' | 'resources' | 'calendar'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'

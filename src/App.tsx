@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { BudgetLineDialog, BudgetView } from './components/Budget'
+import { CalendarView } from './components/CalendarView'
 import { ChangeDialog, ChangeLog } from './components/Changes'
 import { CloseoutView } from './components/Closeout'
 import type { CloseoutHandle } from './components/Closeout'
@@ -33,7 +34,7 @@ import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
 import type { AppState, BudgetLine, ChangeRequest, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
-import type { Hit } from './lib/search'
+import type { Target } from './lib/search'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useWhatIf } from './state/useWhatIf'
@@ -241,6 +242,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     const view = /^[1-9]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
     if (view) return act(() => dispatch({ type: 'setView', view }))
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
+    if (key === 'c') return act(() => dispatch({ type: 'setView', view: 'calendar' }))
     if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
     if (key === 'n') {
       if (project.view === 'gantt') act(() => gantt.current?.addTask())
@@ -263,8 +265,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     setFilters({ query: '', type: '' })
   }
 
-  /** Opens a search result where it lives. */
-  const openHit = (hit: Hit) => {
+  /** Opens a search result or calendar event where it lives. */
+  const openItem = (hit: Target) => {
     setDialog(null)
     selectProject(hit.project.id)
     if (hit.kind === 'task') return setDialog({ kind: 'task', task: hit.item })
@@ -465,9 +467,10 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 <button role="tab" aria-selected={project.view === 'changes'} onClick={() => dispatch({ type: 'setView', view: 'changes' })}>Changes</button>
                 <button role="tab" aria-selected={project.view === 'closeout'} onClick={() => dispatch({ type: 'setView', view: 'closeout' })}>Close-out</button>
                 <button role="tab" aria-selected={project.view === 'resources'} onClick={() => dispatch({ type: 'setView', view: 'resources' })}>Resources</button>
+                <button role="tab" aria-selected={project.view === 'calendar'} onClick={() => dispatch({ type: 'setView', view: 'calendar' })} title="Milestones, due dates and RAID key dates by month (C)" aria-keyshortcuts="C">Calendar</button>
               </div>
               <div className="tools">
-                {project.view === 'dashboard' || project.view === 'closeout' || project.view === 'resources' ? null : project.view === 'board' ? (
+                {project.view === 'dashboard' || project.view === 'closeout' || project.view === 'resources' || project.view === 'calendar' ? null : project.view === 'board' ? (
                   <>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
                     <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
@@ -656,6 +659,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               <CloseoutView ref={closeout} project={project} dispatch={dispatch} toast={toast} onView={(view) => { if (view === 'budget') setEarned(() => false); dispatch({ type: 'setView', view }) }} />
             ) : project.view === 'resources' ? (
               <ResourceView state={state} dispatch={dispatch} project={project} onOpenTask={(id, task) => { selectProject(id); setDialog({ kind: 'task', task }) }} />
+            ) : project.view === 'calendar' ? (
+              <CalendarView state={state} project={project} onOpen={openItem} toast={toast} />
             ) : project.view === 'changes' ? (
               <ChangeLog project={project} onEdit={(change) => setDialog({ kind: 'change', change })} />
             ) : project.view === 'stakeholders' ? (
@@ -690,7 +695,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
-      {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openHit} onClose={closeDialog} />}
+      {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openItem} onClose={closeDialog} />}
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}
