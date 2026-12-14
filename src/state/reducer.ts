@@ -10,7 +10,7 @@ import { keepLinks } from '../lib/stakeholders'
 import { keepBudgetLinks } from '../lib/budget'
 import { decideChange, editChange, keepChangeLinks, raiseChange } from '../lib/changes'
 import type { Decision } from '../lib/changes'
-import type { AppState, Baseline, BudgetLine, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import type { AppState, Baseline, ProjectTemplate, BudgetLine, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -20,6 +20,11 @@ export type Action =
   | { type: 'setView'; view: View }
   | { type: 'setZoom'; zoom: Zoom }
   | { type: 'createProject'; project: Pick<Project, 'id' | 'name' | 'key' | 'description'> & Partial<Pick<Project, 'workWeek'>> }
+  /** Adds a whole project, e.g. one laid out from a template, and opens it. */
+  | { type: 'addProject'; project: Project }
+  /** Saves a template, or replaces the one with the same id. */
+  | { type: 'saveTemplate'; template: ProjectTemplate }
+  | { type: 'deleteTemplate'; id: string }
   | { type: 'updateProject'; patch: Pick<Project, 'name' | 'key' | 'description'> }
   | { type: 'deleteProject' }
   | { type: 'saveTask'; task: Task; successors?: Dependency[] }
@@ -176,7 +181,7 @@ function swap(tasks: Task[], a: Task, b: Task): Task[] {
 }
 
 /** Changes that can't move any dates, so the program needn't be re-scheduled. */
-const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse'])
+const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveTemplate', 'deleteTemplate'])
 
 /**
  * Applies one change, then re-schedules across projects: a task waiting on a
@@ -218,6 +223,27 @@ function apply(state: AppState, action: Action): AppState {
         current: action.project.id,
         projects: [...state.projects, { workWeek: 'weekdays', ...action.project, tasks: [], tickets: [], risks: [], seq: 0, view: 'gantt', zoom: 'day' }],
       }
+
+    case 'addProject':
+      return {
+        ...state,
+        ...(state.program?.open ? { program: { ...state.program, open: false } } : {}),
+        current: action.project.id,
+        projects: [...state.projects, action.project],
+      }
+
+    case 'saveTemplate': {
+      const list = state.templates ?? []
+      const t = action.template
+      return { ...state, templates: list.some((x) => x.id === t.id) ? list.map((x) => (x.id === t.id ? t : x)) : [...list, t] }
+    }
+
+    case 'deleteTemplate': {
+      if (!state.templates?.some((t) => t.id === action.id)) return state
+      const templates = state.templates.filter((t) => t.id !== action.id)
+      const { templates: _old, ...rest } = state
+      return templates.length ? { ...state, templates } : rest
+    }
 
     case 'updateProject':
       return withCurrent(state, (p) => ({ ...p, ...action.patch }))

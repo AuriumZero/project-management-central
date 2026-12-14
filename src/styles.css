@@ -716,3 +716,7 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .hit-project { color: var(--fg); margin-right: 8px }
 .hit-project::after { content: ' ·'; color: var(--muted) }
 .search-hits mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 2px; padding: 0 1px }
+
+/* Project templates */
+.template-info { background: var(--sunk); border-radius: var(--r); padding: 10px 12px; gap: 6px }
+.template-info p { margin: 0 }

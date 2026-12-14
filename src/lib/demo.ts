@@ -4,6 +4,7 @@ import { fromDay, toDay, today } from './dates'
 import { schedule } from './plan'
 import { linkProgram } from './program'
 import { seedState } from './storage'
+import { templateFromProject } from './templates'
 import type { AppState, Baseline, BudgetLine, ChangeRequest, Project, Risk, Stakeholder, Task, Ticket } from './types'
 
 /**
@@ -114,7 +115,11 @@ export function demoState(asOf = today()): AppState {
     if (p.id === DEMO_IDS.support) return { ...p, baseline: { id: 'sup-agreed', name: 'Agreed plan', ...takeBaseline(p.tasks, D(-5)) } }
     return p
   })
-  return { ...linked, projects }
+  // A template saved from the support plan, so + New project shows one of your own next to the built-in ones.
+  const sup = projects.find((p) => p.id === DEMO_IDS.support)!
+  const templates = [templateFromProject(sup, 'Support readiness', { assignees: false, risks: true, stakeholders: true }, 'demo-tpl-support', D(-3),
+    'Help articles and training so support is ready before a launch.')]
+  return { ...linked, projects, templates }
 }
 
 /** Dates moved by a number of working days. */

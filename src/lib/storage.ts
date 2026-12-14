@@ -7,7 +7,7 @@ import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LINK_TYPES, RISK_KINDS, PRIORIT
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
 import { keepChangeLinks } from './changes'
-import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CrossLink, Dependency, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -320,7 +320,8 @@ export function parseBackup(text: string): AppState | string {
   } : undefined
   // Files saved before programs had no links between projects; links that
   // point at something missing, or would make a loop, are dropped.
-  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}) })
+  const templates = (Array.isArray(data.templates) ? data.templates : []).filter(isObj).map(parseTemplate)
+  return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}) })
 }
 
 const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget']
@@ -391,5 +392,51 @@ function parseBaseline(value: unknown): Baseline | undefined {
     ...(typeof value.name === 'string' && value.name.trim() ? { name: value.name.trim() } : {}),
     saved: value.saved,
     tasks,
+  }
+}
+
+/** A saved project template. Links to tasks it doesn't have are dropped. */
+function parseTemplate(t: Record<string, unknown>): ProjectTemplate {
+  const whole = (value: unknown) => (Number.isFinite(Number(value)) ? Math.max(0, Math.round(Number(value))) : 0)
+  const rows = (Array.isArray(t.tasks) ? t.tasks : []).filter(isObj)
+  const taskIds = new Set(rows.map((r) => str(r.id)).filter(Boolean))
+  const ids = (value: unknown) => (Array.isArray(value) ? value : []).filter((x): x is string => typeof x === 'string' && taskIds.has(x))
+  const tasks: TemplateTask[] = rows.filter((r) => str(r.id)).map((r) => ({
+    id: str(r.id),
+    name: str(r.name),
+    offset: whole(r.offset),
+    days: whole(r.days),
+    deps: (Array.isArray(r.deps) ? r.deps : []).map(parseDependency).filter((d): d is Dependency => d !== null && taskIds.has(d.id)),
+    parentId: taskIds.has(str(r.parentId)) ? str(r.parentId) : '',
+    assignee: str(r.assignee),
+    ...(r.milestone ? { milestone: true } : {}),
+    ...(str(r.notes).trim() ? { notes: str(r.notes) } : {}),
+    ...(r.pinned ? { pinned: true } : {}),
+  }))
+  const risks = (Array.isArray(t.risks) ? t.risks : []).filter(isObj).map((r) => ({
+    name: str(r.name),
+    kind: oneOf(RISK_KINDS.map(([k]) => k), r.kind, 'risk'),
+    impact: oneOf(IMPACTS.map(([i]) => i), r.impact, 'medium'),
+    likelihood: Math.min(100, whole(r.likelihood)),
+    notes: str(r.notes),
+  }))
+  const stakeholders = (Array.isArray(t.stakeholders) ? t.stakeholders : []).filter(isObj).map((s) => ({
+    name: str(s.name, 'Unnamed stakeholder'),
+    role: str(s.role),
+    influence: oneOf(IMPACTS.map(([i]) => i), s.influence, 'medium'),
+    interest: oneOf(IMPACTS.map(([i]) => i), s.interest, 'medium'),
+    owns: ids(s.owns),
+    affectedBy: ids(s.affectedBy),
+    notes: str(s.notes),
+  }))
+  return {
+    id: str(t.id, makeId()),
+    name: str(t.name, 'Untitled template'),
+    description: str(t.description),
+    workWeek: t.workWeek === 'all' ? 'all' : 'weekdays',
+    tasks,
+    ...(risks.length ? { risks } : {}),
+    ...(stakeholders.length ? { stakeholders } : {}),
+    ...(isValidDate(t.saved) ? { saved: t.saved } : {}),
   }
 }
