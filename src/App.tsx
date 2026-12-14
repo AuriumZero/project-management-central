@@ -30,7 +30,7 @@ import { loadState, parseBackup, saveState, seedState } from './lib/storage'
 import { outline } from './lib/plan'
 import { TICKET_TYPES, ZOOMS } from './lib/types'
 import type { AppState, BudgetLine, ChangeRequest, Project, ProgramView as ProgramTab, Stakeholder, Status, Task, Ticket, TicketType, View } from './lib/types'
-import type { Hit } from './lib/search'
+import type { Target } from './lib/search'
 import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useDataFile } from './state/useDataFile'
@@ -255,8 +255,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     setFilters({ query: '', type: '' })
   }
 
-  /** Opens a search result where it lives. */
-  const openHit = (hit: Hit) => {
+  /** Opens a search result or calendar event where it lives. */
+  const openItem = (hit: Target) => {
     setDialog(null)
     selectProject(hit.project.id)
     if (hit.kind === 'task') return setDialog({ kind: 'task', task: hit.item })
@@ -667,7 +667,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
-      {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openHit} onClose={closeDialog} />}
+      {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openItem} onClose={closeDialog} />}
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}
