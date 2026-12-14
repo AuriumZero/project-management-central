@@ -67,16 +67,18 @@ src/
 
 ## Tests and CI
 
-Vitest with Testing Library covers the date math, the Gantt layout, backup parsing, the reducer, and the main user flows (adding tasks, creating and filtering tickets, two-step delete, restoring a backup, connecting, autosaving to and reconnecting a data file with an in-memory file handle). GitHub Actions runs lint, typecheck, tests and a production build on every pull request, and deploys `main` to GitHub Pages.
+Vitest with Testing Library covers the date math, the Gantt layout, backup parsing, the reducer, and the main user flows (adding tasks, creating and filtering tickets, two-step delete, restoring a backup, connecting, autosaving to and reconnecting a data file with an in-memory file handle). Playwright browser tests (`e2e/`) run in Chromium against the production build, served under the same path as GitHub Pages: the demo program and its tour, demo edits staying apart from your own data (reload, reset, leave), adding a task and its bar with undo, redo and reload, dragging a Gantt bar to move a task, dragging a ticket across the board, the RAID log type filter, the status report, the Excel download, and the theme switch. GitHub Actions runs lint, typecheck, unit tests and a production build, and the browser tests in a parallel job, on every pull request; `main` deploys to GitHub Pages only when both pass. A failed browser run uploads the Playwright report and traces.
 
 ## Run it locally
 
 ```sh
 npm install
 npm run dev        # http://localhost:5173/project-management-central/
-npm test           # run the test suite once
+npm test           # run the unit test suite once
 npm run build      # production build in dist/
 npm run build:offline  # one self-contained HTML file in dist-offline/
+npx playwright install chromium  # once, for the browser tests
+npm run test:e2e   # browser tests against the build (run npm run build first)
 ```
 
 ## Offline copy
