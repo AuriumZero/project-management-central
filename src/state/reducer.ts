@@ -10,7 +10,7 @@ import { keepLinks } from '../lib/stakeholders'
 import { keepBudgetLinks } from '../lib/budget'
 import { decideChange, editChange, keepChangeLinks, raiseChange } from '../lib/changes'
 import type { Decision } from '../lib/changes'
-import type { AppState, Baseline, ProjectTemplate, BudgetLine, ChangeRequest, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import type { AppState, Baseline, ProjectTemplate, BudgetLine, ChangeRequest, Closeout, Lesson, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -64,6 +64,11 @@ export type Action =
   | { type: 'deleteChange'; id: string }
   /** Approves, rejects or reopens a change request, optionally raising its budget line and saving a new baseline. */
   | ({ type: 'decideChange' } & Decision)
+  /** Saves the closure checklist, and closes or reopens the project. */
+  | { type: 'saveCloseout'; closeout: Closeout }
+  /** Adds a lesson learned, or replaces the one with the same id. */
+  | { type: 'saveLesson'; lesson: Lesson }
+  | { type: 'deleteLesson'; id: string }
   | { type: 'saveTicket'; ticket: Ticket }
   | { type: 'setTicketStatus'; id: string; status: Status }
   | { type: 'deleteTicket'; id: string }
@@ -181,7 +186,7 @@ function swap(tasks: Task[], a: Task, b: Task): Task[] {
 }
 
 /** Changes that can't move any dates, so the program needn't be re-scheduled. */
-const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveTemplate', 'deleteTemplate'])
+const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveCloseout', 'saveLesson', 'deleteLesson', 'saveTemplate', 'deleteTemplate'])
 
 /**
  * Applies one change, then re-schedules across projects: a task waiting on a
@@ -455,6 +460,22 @@ function apply(state: AppState, action: Action): AppState {
       const { type: _type, ...decision } = action
       return withCurrent(state, (p) => decideChange(p, decision))
     }
+
+    case 'saveCloseout':
+      return withCurrent(state, (p) => ({ ...p, closeout: action.closeout }))
+
+    case 'saveLesson':
+      return withCurrent(state, (p) => {
+        const list = p.lessons ?? []
+        const lessons = list.some((l) => l.id === action.lesson.id) ? list.map((l) => (l.id === action.lesson.id ? action.lesson : l)) : [...list, action.lesson]
+        return { ...p, lessons }
+      })
+
+    case 'deleteLesson':
+      return withCurrent(state, (p) => {
+        if (!p.lessons?.some((l) => l.id === action.id)) return p
+        return { ...p, lessons: p.lessons.filter((l) => l.id !== action.id) }
+      })
 
     case 'unpinTask':
       return withTasks(state, (tasks) => unpinLinked(tasks, action.id))

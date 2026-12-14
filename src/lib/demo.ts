@@ -5,7 +5,7 @@ import { schedule } from './plan'
 import { linkProgram } from './program'
 import { seedState } from './storage'
 import { templateFromProject } from './templates'
-import type { AppState, Baseline, BudgetLine, ChangeRequest, Project, Risk, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, BudgetLine, ChangeRequest, Lesson, Project, Risk, Stakeholder, Task, Ticket } from './types'
 
 /**
  * Demo mode: a ready-made program of three linked projects that anyone can
@@ -95,6 +95,11 @@ export function demoState(asOf = today()): AppState {
     tasks: webTasks,
     baseline: agreed,
     savedBaselines: [kickoff],
+    lessons: [
+      lesson('wl1', 'Content sign-off took twice as long as planned', 'change', 'scope', 'Each page had several owners and nobody could give final approval.', 'Name one approver per section at kick-off, with a deputy.', 'Casey Okafor', D(-4)),
+      lesson('wl2', 'Weekly demo kept the sponsor close to the design', 'keep', 'communication', 'Fifteen minutes every Friday caught two wrong turns early.', 'Book a short weekly demo with the sponsor from week one.', 'Sam', D(-6)),
+      lesson('wl3', 'Design studio quote left out responsive layouts', 'change', 'vendors', 'Mobile layouts came back as an extra, which became CR1.', 'Ask vendors to price every breakpoint in the first quote.', 'Morgan Reyes', D(-8)),
+    ],
   }
 
   const app = mobileApp(D, launch.id)
@@ -130,6 +135,10 @@ type Day = (n: number) => string
 
 function project(id: string, name: string, key: string, description: string, tasks: Task[]): Project {
   return { id, name, key, description, tasks: schedule(tasks, 'weekdays'), tickets: [], risks: [], seq: 0, view: 'dashboard', zoom: 'day', workWeek: 'weekdays' }
+}
+
+function lesson(id: string, title: string, kind: Lesson['kind'], area: Lesson['area'], detail: string, action: string, by: string, logged: string): Lesson {
+  return { id, title, kind, area, detail, action, by, logged }
 }
 
 function maker(D: Day) {
@@ -191,6 +200,10 @@ function mobileApp(D: Day, webLaunch: string): Project {
     },
   ]
   p.changes = changes
+  p.lessons = [
+    lesson('al1', 'Research with real customers changed the order screens', 'keep', 'quality', 'Eight short interviews showed people check order status far more than they reorder.', 'Budget a week of user research before any app design.', 'Priya', D(-3)),
+    lesson('al2', 'Waiting on the website design held up app screens', 'change', 'schedule', 'The app reuses the web design system, so its build could not start until sign-off.', 'Link shared design work as a program dependency from day one.', 'Alex', D(-1)),
+  ]
   return p
 }
 
@@ -210,6 +223,9 @@ function supportReadiness(D: Day): Project {
     item('sr1', 'risk', 'Support team busy with holiday peak during training', 'medium', 50, 'Split training into two shorter sessions.', { due: D(19) }),
   ]
   p.stakeholders = [person('ss1', 'Customer support team', 'Answers customer questions', 'low', 'high', [], ['s-train', 's-ready'])]
+  p.lessons = [
+    lesson('sl1', 'Support heard about the beta date late', 'change', 'communication', 'The date moved twice before anyone told the support team.', 'Add support as a stakeholder affected by every launch milestone.', 'Casey', D(-2)),
+  ]
   p.budget = [line('sb1', 'IO-7731', 'io', 'Internal team time: support training', 3000, 0, 0, ['s-train'])]
   return p
 }

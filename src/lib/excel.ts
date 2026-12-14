@@ -9,6 +9,7 @@ import { IMPACTS, STATUSES } from './types'
 import { feederOf } from './program'
 import { BUDGET_STATE_NAMES, isFlagged, refLabel, totals } from './budget'
 import { changeId, kindName, statusName } from './changes'
+import { areaName, lessonKindName, orderLessons } from './closeout'
 import { earnedValue, hasEarnedValue } from './earnedValue'
 import type { EvFigures } from './earnedValue'
 import type { AppState, Project, Risk, Task } from './types'
@@ -417,6 +418,31 @@ function changesSheet(project: Project): Sheet {
   }
 }
 
+/** The lessons learned log, newest first. */
+function lessonsSheet(project: Project): Sheet {
+  const list = orderLessons(project.lessons)
+  const head = ['Type', 'Area', 'Lesson', 'Detail', 'Next time', 'Raised by', 'Logged']
+  const centered = new Set([0, 6])
+  return {
+    name: 'Lessons learned',
+    cols: [12, 20, 36, 48, 44, 18, 12],
+    freeze: { rows: 1, cols: 0 },
+    autoFilter: `A1:${colName(head.length - 1)}${list.length + 1}`,
+    rows: [
+      head.map((h, i) => cell(h, centered.has(i) ? 'headCenter' : 'head')),
+      ...list.map((l) => [
+        cell(lessonKindName(l.kind), 'riskNum'),
+        cell(areaName(l.area), 'riskText'),
+        cell(l.title, 'riskText'),
+        cell(l.detail, 'riskText'),
+        cell(l.action, 'riskText'),
+        cell(l.by, 'riskText'),
+        cell(excelDate(toDay(l.logged)), 'riskDate'),
+      ]),
+    ],
+  }
+}
+
 /** Earned value as of the export day: the totals, then each budget line, then each task. */
 function earnedValueSheet(project: Project, todayDay: number): Sheet | null {
   const ev = earnedValue(project, todayDay)
@@ -459,6 +485,7 @@ export function planWorkbook(project: Project, todayDay = today(), program?: App
       ...(project.budget?.length ? [budgetSheet(project)] : []),
       ...[earnedValueSheet(project, todayDay)].filter((x): x is Sheet => !!x),
       ...(project.changes?.length ? [changesSheet(project)] : []),
+      ...(project.lessons?.length ? [lessonsSheet(project)] : []),
     ],
     styles: NAMES.map((n) => STYLES[n]),
   })

@@ -3,11 +3,11 @@ import { addWorkdays, calendarOf } from './calendar'
 import type { CustomHoliday } from './calendar'
 import { fromDay, isValidDate, toDay, today } from './dates'
 import { keepManualStarts, schedule } from './plan'
-import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
+import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LESSON_AREAS, LESSON_KINDS, LINK_TYPES, RISK_KINDS, PRIORITIES, STATUSES, TICKET_TYPES, ZOOMS } from './types'
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
 import { keepChangeLinks } from './changes'
-import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CrossLink, Dependency, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -289,6 +289,18 @@ export function parseBackup(text: string): AppState | string {
       ...(isObj(c.applied) ? { applied: parseApplied(c.applied) } : {}),
       ...(Array.isArray(c.history) && c.history.length ? { history: parseChangeHistory(c.history) } : {}),
     }, taskIds, lineIds))
+    // Files saved before close-out existed have no checklist or lessons.
+    const closeout = parseCloseout(p.closeout)
+    const lessons: Lesson[] = (Array.isArray(p.lessons) ? p.lessons : []).filter(isObj).map((l) => ({
+      id: str(l.id, makeId()),
+      title: str(l.title),
+      kind: oneOf(LESSON_KINDS.map(([k]) => k), l.kind, 'change'),
+      area: oneOf(LESSON_AREAS.map(([a]) => a), l.area, 'process'),
+      detail: str(l.detail),
+      action: str(l.action),
+      by: str(l.by),
+      logged: isValidDate(l.logged) ? l.logged : fromDay(today()),
+    }))
     return {
       id: str(p.id, makeId()),
       name: str(p.name, 'Untitled project'),
@@ -300,7 +312,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
@@ -310,6 +322,8 @@ export function parseBackup(text: string): AppState | string {
       ...(stakeholders.length ? { stakeholders } : {}),
       ...(budget.length ? { budget } : {}),
       ...(changes.length ? { changes } : {}),
+      ...(closeout ? { closeout } : {}),
+      ...(lessons.length ? { lessons } : {}),
     }
   })
   const current = projects.some((p) => p.id === data.current) ? (data.current as string) : projects[0]?.id
@@ -324,7 +338,25 @@ export function parseBackup(text: string): AppState | string {
   return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}) })
 }
 
-const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget']
+const PROGRAM_VIEWS: readonly ProgramView[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons']
+
+const CLOSE_CHECKS: readonly CloseCheck[] = ['deliverables', 'tickets', 'raid', 'changes', 'budget', 'lessons']
+
+/** The closure checklist and closing date, or undefined when there's nothing usable. */
+function parseCloseout(value: unknown): Closeout | undefined {
+  if (!isObj(value) || !Array.isArray(value.checklist)) return undefined
+  const checklist: CloseItem[] = value.checklist.filter(isObj).map((i) => ({
+    id: str(i.id, makeId()),
+    text: str(i.text),
+    ...(isValidDate(i.done) ? { done: i.done } : {}),
+    ...(CLOSE_CHECKS.includes(i.check as CloseCheck) ? { check: i.check as CloseCheck } : {}),
+  }))
+  return {
+    checklist,
+    ...(isValidDate(value.closed) ? { closed: value.closed } : {}),
+    ...(str(value.summary).trim() ? { summary: str(value.summary).trim() } : {}),
+  }
+}
 
 /** Links to milestones in other projects, left out when there are none. */
 function waits(value: unknown): Pick<Task, 'waitsOn'> {
