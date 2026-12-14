@@ -1,11 +1,11 @@
 import { takeBaseline } from './baseline'
-import { addWorkdays } from './calendar'
-import { fromDay, toDay, today } from './dates'
+import { addWorkdays, calendarOf } from './calendar'
+import { formatDay, fromDay, toDay, today } from './dates'
 import { schedule } from './plan'
 import { linkProgram } from './program'
 import { seedState } from './storage'
 import { templateFromProject } from './templates'
-import type { AppState, Baseline, BudgetLine, ChangeRequest, Lesson, Project, Risk, Stakeholder, Task, Ticket } from './types'
+import type { AppState, AuditEntry, Baseline, BudgetLine, ChangeRequest, Lesson, Project, Risk, Stakeholder, Task, Ticket } from './types'
 
 /**
  * Demo mode: a ready-made program of three linked projects that anyone can
@@ -80,9 +80,12 @@ export function demoState(asOf = today()): AppState {
   // Website: add a sign-off milestone the app can wait on, and keep the
   // kick-off plan as a second baseline to switch to.
   const signoff: Task = { id: 'w-signoff', name: 'Design sign-off', start: review.end, end: review.end, progress: 0, deps: [{ id: review.id, type: 'FS', lag: 0 }], parentId: '', assignee: 'Morgan', milestone: true }
-  const webTasks = [...web0.tasks]
-  webTasks.splice(webTasks.findIndex((t) => t.name === 'Build'), 0, signoff)
-  const agreed: Baseline = { ...web0.baseline!, id: 'web-agreed', name: 'Agreed plan', tasks: { ...web0.baseline!.tasks, [signoff.id]: shifted(signoff, -2) } }
+  const unscheduled = [...web0.tasks]
+  unscheduled.splice(unscheduled.findIndex((t) => t.name === 'Build'), 0, signoff)
+  // Placed by its link, as the app would, so the first edit doesn't move it (and everything waiting on it).
+  const webTasks = schedule(unscheduled, calendarOf(web0))
+  const placed = webTasks.find((t) => t.id === signoff.id)!
+  const agreed: Baseline = { ...web0.baseline!, id: 'web-agreed', name: 'Agreed plan', tasks: { ...web0.baseline!.tasks, [signoff.id]: shifted(placed, -2) } }
   const kickoff: Baseline = {
     id: 'web-kickoff', name: 'Kick-off plan', saved: D(-21),
     tasks: Object.fromEntries(Object.entries(agreed.tasks).map(([id, d]) => [id, { start: back(d.start, 1), end: back(d.end, 1) }])),
@@ -124,7 +127,29 @@ export function demoState(asOf = today()): AppState {
   const sup = projects.find((p) => p.id === DEMO_IDS.support)!
   const templates = [templateFromProject(sup, 'Support readiness', { assignees: false, risks: true, stakeholders: true }, 'demo-tpl-support', D(-3),
     'Help articles and training so support is ready before a launch.')]
-  return { ...linked, projects, templates }
+  return { ...linked, projects, templates, audit: demoAudit(asOf) }
+}
+
+/**
+ * A few days of changes by the team, so the audit trail in History has
+ * something to show. Times are local, on recent days.
+ */
+function demoAudit(asOf: number): AuditEntry[] {
+  const at = (days: number, hour: number, minute: number) => {
+    const d = new Date(toDay(fromDay(asOf + days)) * 86_400_000)
+    return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour, minute).toISOString()
+  }
+  const day = (n: number) => formatDay(asOf + n)
+  const web = { project: DEMO_IDS.web, projectName: 'Website relaunch' }
+  const app = { project: DEMO_IDS.app, projectName: 'Mobile app' }
+  const entries: AuditEntry[] = [
+    { id: 'demo-a1', at: at(-5, 9, 40), by: 'Morgan', ...app, changes: [{ kind: 'project', id: DEMO_IDS.app, name: 'Mobile app', op: 'edited', fields: [{ field: 'Baseline', from: `Kickoff plan (${day(-20)})`, to: `Agreed plan (${day(-12)})` }] }] },
+    { id: 'demo-a2', at: at(-3, 11, 15), by: 'Sam', ...web, changes: [{ kind: 'raid', id: 'big-bang', name: 'D1 Big-bang launch or staged migration', op: 'edited', fields: [{ field: 'Key date', to: day(6) }] }] },
+    { id: 'demo-a3', at: at(-2, 14, 2), by: 'Morgan', ...app, changes: [{ kind: 'change', id: 'ac1', name: 'CR1 Add Apple Pay and Google Pay', op: 'added' }] },
+    { id: 'demo-a4', at: at(-1, 16, 5), by: 'Priya', ...web, changes: [{ kind: 'task', id: 'wireframes', name: 'Wireframes', op: 'edited', fields: [{ field: '% complete', from: '50%', to: '70%' }] }, { kind: 'task', id: 'design', name: 'Design', op: 'edited', fields: [{ field: '% complete', from: '30%', to: '36%' }] }] },
+    { id: 'demo-a5', at: at(-1, 16, 8), by: 'Priya', ...web, changes: [{ kind: 'ticket', id: 'web-2', name: 'WEB-2 Mobile nav wireframe', op: 'edited', fields: [{ field: 'Status', from: 'To do', to: 'In progress' }, { field: 'Due', to: day(1) }] }] },
+  ]
+  return entries
 }
 
 /** Dates moved by a number of working days. */

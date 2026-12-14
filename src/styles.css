@@ -867,3 +867,29 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
   .cal-ev { height: 8px; padding: 0 }
   .cal-kind { width: 96px }
 }
+
+/* History and audit trail */
+.modal.history { gap: 12px }
+.hist-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between }
+.hist-top .field { min-width: 220px }
+.hist-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r); max-height: min(56vh, 480px); overflow: auto }
+.hist-steps li { display: flex; align-items: center; gap: 12px; padding: 7px 12px; font-size: 13px }
+.hist-steps li + li { border-top: 1px solid var(--line) }
+.hist-steps li.latest { background: var(--accent-soft) }
+.hist-steps li.undone { color: var(--muted) }
+.hist-steps li.undone .hist-text { text-decoration: line-through }
+.hist-text { flex: 1; min-width: 0 }
+.hist-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.hist-filters input { flex: 1; min-width: 200px }
+.hist-empty { padding: 12px 0 }
+.hist-trail { max-height: min(56vh, 480px); overflow: auto; display: flex; flex-direction: column; gap: 14px }
+.hist-trail h3 { font-size: 13px; color: var(--muted); margin-bottom: 6px; position: sticky; top: 0; background: var(--surface); padding: 2px 0 }
+.hist-trail ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r) }
+.hist-trail li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 8px 12px; font-size: 13px }
+.hist-trail li + li { border-top: 1px solid var(--line) }
+.hist-trail li.undo .hist-lines { color: var(--muted) }
+.hist-meta { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--muted) }
+.hist-meta time { font-family: var(--f-mono); color: var(--fg) }
+.hist-by { font-weight: 600; color: var(--fg) }
+.hist-lines { display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere }
+@media (max-width: 560px) { .hist-trail li { grid-template-columns: 1fr } .hist-meta { flex-direction: row; gap: 8px } }

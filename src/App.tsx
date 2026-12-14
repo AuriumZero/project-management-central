@@ -11,6 +11,7 @@ import type { DemoStop } from './components/Demo'
 import { EarnedValuePanel } from './components/EarnedValue'
 import { ChooseDataDialog, DataFilePanel, ReminderBanner } from './components/DataFile'
 import { GanttChart } from './components/GanttChart'
+import { HistoryDialog } from './components/History'
 import { ProgramDialog, ProgramReportDialog, ProgramView } from './components/ProgramView'
 import { ResourceView } from './components/Resources'
 import type { GanttHandle } from './components/GanttChart'
@@ -55,6 +56,7 @@ type Dialog =
   | { kind: 'program' }
   | { kind: 'programReport' }
   | { kind: 'shortcuts' }
+  | { kind: 'history' }
   | { kind: 'search' }
   | { kind: 'restore'; data: AppState }
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
@@ -221,6 +223,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     const act = (run: () => void) => { e.preventDefault(); run() }
     if (e.key === '?') return act(() => setDialog({ kind: 'shortcuts' }))
     if (e.key === '/') return act(() => setDialog({ kind: 'search' }))
+    if (key === 'h') return act(() => setDialog({ kind: 'history' }))
     if (key === 'd') return act(() => setTheme((t) => (shownTheme(t) === 'dark' ? 'light' : 'dark')))
     if (key === 'p' && hasProgram(state)) {
       return act(() => (showProgram && project ? selectProject(project.id) : dispatch({ type: 'openProgram' })))
@@ -455,7 +458,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
           </div>
         ) : (
           <>
-            <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} />
+            <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} onHistory={() => setDialog({ kind: 'history' })} />
             <div className="toolbar">
               <div className="tabs" role="tablist" aria-label="View">
                 <button role="tab" aria-selected={project.view === 'dashboard'} onClick={() => dispatch({ type: 'setView', view: 'dashboard' })}>Dashboard</button>
@@ -695,6 +698,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'ticket' && project && <TicketDialog {...dialogProps} project={project} ticket={dialog.ticket} status={dialog.status} />}
       {dialog?.kind === 'baseline' && project && <BaselineDialog {...dialogProps} project={project} shown={showBaseline} onShow={(v) => setShowBaseline(() => v)} />}
       {dialog?.kind === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
+      {dialog?.kind === 'history' && <HistoryDialog history={history} dispatch={dispatch} onClose={closeDialog} />}
       {dialog?.kind === 'search' && <SearchDialog state={state} onOpen={openItem} onClose={closeDialog} />}
       {dialog?.kind === 'report' && project && <StatusReportDialog project={project} onClose={closeDialog} toast={toast} />}
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
@@ -714,7 +718,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   )
 }
 
-function ProjectHeader({ project, onEdit, onReport }: { project: NonNullable<ReturnType<typeof currentProject>>; onEdit: () => void; onReport: () => void }) {
+function ProjectHeader({ project, onEdit, onReport, onHistory }: { project: NonNullable<ReturnType<typeof currentProject>>; onEdit: () => void; onReport: () => void; onHistory: () => void }) {
   const { percent, openTickets, span } = projectStats(project)
   return (
     <div className="phead">
@@ -728,6 +732,13 @@ function ProjectHeader({ project, onEdit, onReport }: { project: NonNullable<Ret
             onClick={onReport}
             title="Write a status update for the project or one parent task, ready to copy into an email or chat"
           >Status report</button>
+          <button
+            className="btn ghost small"
+            aria-haspopup="dialog"
+            onClick={onHistory}
+            title="Undo several steps at once, and see the audit trail of every change: what, when and who (H)"
+            aria-keyshortcuts="H"
+          >History</button>
         </div>
         {project.description && <p className="desc">{project.description}</p>}
       </div>
