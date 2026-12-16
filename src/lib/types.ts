@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout' | 'resources' | 'calendar'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout' | 'calendar'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -41,11 +41,6 @@ export interface Task {
   parentId: string
   /** Person responsible, mainly for subtasks. Several people are separated by commas. */
   assignee: string
-  /**
-   * Percent of each assignee's working day the task takes, 1 to 100. Full
-   * time (100) when absent. Used to find people booked for more than they have.
-   */
-  allocation?: number
   milestone?: boolean
   /** Subtasks hidden in the outline. */
   collapsed?: boolean
@@ -337,7 +332,7 @@ export interface Project {
   lessons?: Lesson[]
 }
 
-export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget' | 'lessons' | 'resources'
+export type ProgramView = 'dashboard' | 'timeline' | 'dependencies' | 'budget' | 'lessons'
 
 /**
  * The file as a whole is the program: every project in it belongs. The
@@ -385,16 +380,6 @@ export interface ProjectTemplate {
   saved?: ISODate
 }
 
-/**
- * Someone who works on tasks, matched to assignees by name across every
- * project in the file. Only kept once their capacity differs from full time.
- */
-export interface Person {
-  name: string
-  /** Percent of a full day they can work, e.g. 50 for half time. */
-  capacity: number
-}
-
 export interface AppState {
   v: 3
   current: string | undefined
@@ -403,8 +388,6 @@ export interface AppState {
   program?: Program
   /** Templates saved from projects. Kept with the data, so they travel with the file. */
   templates?: ProjectTemplate[]
-  /** People whose capacity isn't full time. Absent until one is set. */
-  people?: Person[]
   /** What changed, when and by whom, oldest first. Undo doesn't remove entries: it adds one. */
   audit?: AuditEntry[]
 }

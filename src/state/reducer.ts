@@ -6,7 +6,6 @@ import type { Calendar, CustomHoliday, WorkWeek } from '../lib/calendar'
 import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import { linkProgram } from '../lib/program'
-import { withCapacity } from '../lib/resources'
 import { keepLinks } from '../lib/stakeholders'
 import { keepBudgetLinks } from '../lib/budget'
 import { decideChange, editChange, keepChangeLinks, raiseChange } from '../lib/changes'
@@ -19,7 +18,6 @@ export type Action =
   | { type: 'openProgram'; view?: ProgramView }
   | { type: 'renameProgram'; name: string }
   /** Sets how much of a full day someone can work (percent); 100 clears it. */
-  | { type: 'setCapacity'; name: string; capacity: number }
   | { type: 'setView'; view: View }
   | { type: 'setZoom'; zoom: Zoom }
   | { type: 'createProject'; project: Pick<Project, 'id' | 'name' | 'key' | 'description'> & Partial<Pick<Project, 'workWeek'>> }
@@ -189,7 +187,7 @@ function swap(tasks: Task[], a: Task, b: Task): Task[] {
 }
 
 /** Changes that can't move any dates, so the program needn't be re-scheduled. */
-const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setCapacity', 'setView', 'setZoom', 'toggleCollapse', 'saveCloseout', 'saveLesson', 'deleteLesson', 'saveTemplate', 'deleteTemplate'])
+const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveCloseout', 'saveLesson', 'deleteLesson', 'saveTemplate', 'deleteTemplate'])
 
 /**
  * Applies one change, then re-schedules across projects: a task waiting on a
@@ -216,16 +214,6 @@ function apply(state: AppState, action: Action): AppState {
     case 'renameProgram': {
       const name = action.name.trim()
       return name === (state.program?.name ?? '') ? state : { ...state, program: { ...state.program, name } }
-    }
-
-    case 'setCapacity': {
-      const people = withCapacity(state.people, action.name, action.capacity)
-      if (!people) {
-        if (!state.people) return state
-        const { people: _gone, ...rest } = state
-        return rest
-      }
-      return { ...state, people }
     }
 
     case 'setView':

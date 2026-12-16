@@ -184,7 +184,7 @@ function mobileApp(D: Day, webLaunch: string): Project {
   const { task, ticket, item, person, line } = maker(D)
   const fs = (id: string, lag = 0) => ({ id, type: 'FS' as const, lag })
   const p = project(DEMO_IDS.app, 'Mobile app', 'APP', 'iOS and Android app for ordering and order tracking, launching after the new website.', [
-    task('a-research', 'User research', -8, 1, { progress: 80, assignee: 'Priya', allocation: 50, status: 'in-progress' }),
+    task('a-research', 'User research', -8, 1, { progress: 80, assignee: 'Priya', status: 'in-progress' }),
     task('a-design', 'App design', -3, 6, { progress: 30, assignee: 'Priya', deps: [{ id: 'a-research', type: 'SS', lag: 4 }] }),
     task('a-build', 'Build app screens', 7, 24, { assignee: 'Alex', deps: [fs('a-design')], waitsOn: [{ project: DEMO_IDS.web, task: 'w-signoff', lag: 0 }] }),
     task('a-api', 'Order tracking API', 3, 18, { progress: 10, assignee: 'Jordan', status: 'in-progress' }),

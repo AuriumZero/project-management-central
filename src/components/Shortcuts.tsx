@@ -11,7 +11,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
     items: [
       ['?', 'Show this list'],
       [`/ / ${MOD}+K`, 'Search tasks, tickets, RAID items, stakeholders and change requests'],
-      ['1–9', 'Go to a tab: Dashboard, Plan & Gantt, Tickets, RAID log, Stakeholders, Budget, Changes, Close-out, Resources'],
+      ['1–8', 'Go to a tab: Dashboard, Plan & Gantt, Tickets, RAID log, Stakeholders, Budget, Changes, Close-out'],
       ['C', 'Open the calendar'],
       ['[ / ]', 'Previous or next project'],
       ['P', 'Switch between the program and the project (with two or more projects)'],
@@ -27,7 +27,7 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
   {
     group: 'Program',
     items: [
-      ['1–6', 'Go to a tab: Dashboard, Timeline, Dependencies, Budget, Lessons, Resources'],
+      ['1–5', 'Go to a tab: Dashboard, Timeline, Dependencies, Budget, Lessons'],
       ['R', 'Write a program status report'],
     ],
   },

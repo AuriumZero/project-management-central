@@ -57,6 +57,19 @@ describe('parseBackup', () => {
     expect(old.projects[0].tasks[0]).toMatchObject({ start: '2026-11-25', end: '2026-11-27' })
   })
 
+  it('opens files saved while the app tracked capacity, dropping allocations and capacities', () => {
+    const state = parseBackup(JSON.stringify({ v: 3, people: [{ name: 'Priya', capacity: 50 }],
+      program: { name: 'Web', open: true, view: 'resources' },
+      projects: [{ id: 'p', name: 'P', workWeek: 'weekdays', view: 'resources',
+        tasks: [{ id: 't', name: 'T', start: '2026-11-25', end: '2026-11-27', progress: 0, deps: [], assignee: 'Priya', allocation: 50 }] }] }))
+    if (typeof state === 'string') throw new Error(state)
+    expect(state).not.toHaveProperty('people')
+    expect(state.program?.view).toBeUndefined()
+    expect(state.projects[0].view).toBe('gantt')
+    expect(state.projects[0].tasks[0].assignee).toBe('Priya')
+    expect(state.projects[0].tasks[0]).not.toHaveProperty('allocation')
+  })
+
   it('keeps a baseline, dropping entries with bad dates', () => {
     const parsed = parseBackup(JSON.stringify({ v: 3, projects: [{ id: 'p', name: 'P', tasks: [],
       baseline: { saved: '2026-10-01', tasks: { a: { start: '2026-10-05', end: '2026-10-09' }, b: { start: 'x', end: 'y' } } } }] }))

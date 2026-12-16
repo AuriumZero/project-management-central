@@ -11,7 +11,6 @@ import { childrenOf, dropsLinks, outline, projectSummary } from '../lib/plan'
 import { projectKey } from '../lib/schedule'
 import { stakeholdersFor } from '../lib/stakeholders'
 import { makeId } from '../lib/storage'
-import { clampAllocation, FULL_TIME } from '../lib/resources'
 import { feederOf, programDropsLinks } from '../lib/program'
 import { statusPatch, tidyStatus, WORK_STATUSES, workStatus } from '../lib/workStatus'
 import type { WorkStatus } from '../lib/workStatus'
@@ -231,7 +230,6 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast, 
   const index = siblings.findIndex((t) => t.id === draft.id)
   const kind = draft.parentId ? 'Subtask' : hasKids ? 'Parent task' : 'Task'
   const stake = stakeholdersFor(project, draft.id)
-  const [alloc, setAlloc] = useState(() => String(task?.allocation ?? FULL_TIME))
 
   const save = () => {
     const end = draft.milestone ? draft.start : draft.end
@@ -239,10 +237,6 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast, 
     if (!draft.start || !end) return setError('Pick a start and an end date.')
     if (toDay(end) < toDay(draft.start)) return setError('The end date is before the start date. Move one of them.')
     const next: Task = { ...draft, name: draft.name.trim(), assignee: draft.assignee.trim(), end, notes: draft.notes?.trim() }
-    // Full time is the default, so it isn't stored.
-    const share = alloc.trim() === '' ? FULL_TIME : clampAllocation(Number(alloc))
-    if (share < FULL_TIME && !hasKids && !next.milestone) next.allocation = share
-    else delete next.allocation
     const proposed = [...project.tasks.filter((t) => t.id !== next.id), next].map((t) => (t.id === next.id ? t : {
       ...t, deps: [...t.deps.filter((d) => d.id !== next.id), ...successors.filter((s) => s.id === t.id).map((s) => ({ ...s, id: next.id }))],
     }))
@@ -306,22 +300,6 @@ export function TaskDialog({ project, task, parentId, dispatch, onClose, toast, 
           >
             {WORK_STATUSES.map(([s, label]) => <option key={s} value={s}>{label}</option>)}
           </select>
-        </Field>
-        <Field label="Allocation">
-          <span className="alloc">
-            <input
-              className="input mono"
-              type="number"
-              min={1}
-              max={100}
-              step={5}
-              value={hasKids || draft.milestone ? '' : alloc}
-              disabled={hasKids || !!draft.milestone}
-              aria-label="Allocation, percent of each assignee's day"
-              onChange={(e) => setAlloc(e.target.value)}
-            />
-            <span className="note">% of each assignee's day</span>
-          </span>
         </Field>
         <label className="field check">
           <input type="checkbox" checked={!!draft.milestone} disabled={hasKids} onChange={(e) => set('milestone', e.target.checked)} /> Milestone (single day)
