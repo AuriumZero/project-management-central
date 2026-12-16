@@ -42,6 +42,8 @@ interface GanttChartProps {
   flags?: boolean
   /** The whole file, to show milestones in other projects that tasks wait on. */
   program?: AppState
+  /** Hide the task table and show the chart alone, for presenting. */
+  chartOnly?: boolean
   ref?: Ref<GanttHandle>
 }
 
@@ -127,7 +129,7 @@ function savedGridWidth(): number | null {
   }
 }
 
-export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, flags = false, program, ref }: GanttChartProps) {
+export function GanttChart({ project, dispatch, onEditTask, toast, details, critical = false, showBaseline = false, flags = false, program, chartOnly = false, ref }: GanttChartProps) {
   const { tasks, zoom } = project
   const todayDay = today()
   const narrow = useNarrow()
@@ -138,7 +140,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const [gridWidth, setGridWidth] = useState<number | null>(savedGridWidth)
   const [paneWidth, setPaneWidth] = useState(1200)
   const fallback = Math.max(360, Math.round(paneWidth * 0.5))
-  const left = narrow ? full : Math.min(full, Math.max(200, gridWidth ?? fallback))
+  const left = chartOnly ? 0 : narrow ? full : Math.min(full, Math.max(200, gridWidth ?? fallback))
 
   const rows = useMemo(() => outline(tasks), [tasks])
   const visible = rows.filter((r) => !r.hidden)
@@ -437,7 +439,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   }
 
   // Start each project and zoom level with today in view.
-  useLayoutEffect(() => { scrollToToday('instant') }, [project.id, zoom])
+  useLayoutEffect(() => { scrollToToday('instant') }, [project.id, zoom, chartOnly])
 
   if (!tasks.length) {
     return (
@@ -538,11 +540,11 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   } as CSSProperties
 
   return (
-    <div className={`gantt${col.show ? ' details' : ''}`} ref={scroller} style={gridStyle}>
+    <div className={`gantt${col.show ? ' details' : ''}${chartOnly ? ' chart-only' : ''}`} ref={scroller} style={gridStyle}>
       <AssigneeList project={project} />
       <div className="g-inner" style={{ width: left + layout.width }}>
         <div className="g-head">
-          <div className="g-corner" style={{ width: left }}>
+          {!chartOnly && <div className="g-corner" style={{ width: left }}>
             <div className="g-clip" ref={headClip}>
               <div className="grid-row" style={{ width: full }} role="row">
                 <span className="c-id label" role="columnheader">ID</span>
@@ -560,7 +562,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
               </div>
             </div>
             {splitter}
-          </div>
+          </div>}
           <div className="g-scale" style={{ width: layout.width }}>
             {layout.months.map((m) => <div key={m.x} className="g-mon" style={{ left: m.x }}>{m.label}</div>)}
             {layout.days.map((d) => (
@@ -575,7 +577,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
           </div>
         </div>
         <div className="g-rows">
-          <div className="g-names" style={{ width: left }} ref={names}>
+          {!chartOnly && <div className="g-names" style={{ width: left }} ref={names}>
            {rowDrag?.slot && <div className="drop-line" style={{ top: rowDrag.slot.y - 1, left: rowDrag.slot.parentId ? col.id + 18 : 0 }} aria-hidden="true" />}
            <div
              className="g-clip"
@@ -618,7 +620,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
             </div>
            </div>
            {splitter}
-          </div>
+          </div>}
           <div className="g-body" ref={body} style={{ width: layout.width, height: layout.height }}>
             {layout.gridLines.map((x) => <div key={`l${x}`} className="g-line" style={{ left: x }} />)}
             {project.workWeek === 'weekdays' && layout.weekends.map((w) => <div key={`w${w.x}`} className="g-wkend" style={{ left: w.x, width: w.width }} />)}

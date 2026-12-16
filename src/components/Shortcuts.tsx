@@ -35,6 +35,8 @@ export const SHORTCUTS: ReadonlyArray<{ group: string; items: ReadonlyArray<read
     group: 'Plan & Gantt',
     items: [
       ['T', 'Scroll the chart to today'],
+      ['G', 'Gantt only: show the chart alone for presenting, or bring the plan back'],
+      ['Esc', 'Leave Gantt only'],
       ['Enter / Shift+Enter', 'Next or previous row in a column; Enter on the last row adds a task'],
       ['Tab', 'From a name to its Start, Days, Predecessors and Assignee'],
       ['↑ / ↓', 'On a row’s ID: move the row up or down'],

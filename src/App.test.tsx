@@ -78,6 +78,27 @@ describe('App', () => {
     expect(names()[0]).toBe('Product data from the old CMS exports cleanly')
   })
 
+  it('shows the Gantt chart alone for presenting, and brings the plan back', async () => {
+    const user = renderApp()
+    await user.click(screen.getByRole('button', { name: 'Gantt only' }))
+    expect(screen.queryByRole('grid', { name: 'Tasks' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Tickets' })).not.toBeInTheDocument()
+    expect(document.querySelector('.app')).toHaveClass('presenting')
+    expect(screen.getByRole('heading', { level: 1, name: 'Website relaunch (example)' })).toBeInTheDocument()
+    // The bars keep their names, so the chart reads on its own.
+    expect(screen.getByText(/^Wireframes/, { selector: '.lbl' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Week' }))
+    expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Show plan' }))
+    expect(screen.getByRole('grid', { name: 'Tasks' })).toBeInTheDocument()
+    // G and Esc work from the keyboard too.
+    await user.keyboard('g')
+    expect(screen.queryByRole('grid', { name: 'Tasks' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('grid', { name: 'Tasks' })).toBeInTheDocument()
+    expect(document.querySelector('.app')).not.toHaveClass('presenting')
+  })
+
   it('switches between light and dark, and remembers the choice', async () => {
     const user = renderApp()
     const theme = screen.getByRole('group', { name: 'Theme' })

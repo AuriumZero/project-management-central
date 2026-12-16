@@ -138,6 +138,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const state = history.present
   const whatIf = useWhatIf(state, dispatch)
   const [details, setDetails] = useState(initialDetails)
+  // Gantt only: the chart without the task table, sidebar or header, for presenting.
+  const [ganttOnly, setGanttOnly] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [filters, setFilters] = useState<TicketFilters>(NO_FILTERS)
   const [toastMsg, setToastMsg] = useState<ToastState | null>(null)
@@ -155,6 +157,10 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const warnedStorage = useRef(false)
   const project = currentProject(state)
   const showProgram = programOpen(state)
+  const onGantt = !showProgram && project?.view === 'gantt'
+  const presenting = ganttOnly && onGantt
+  // Leaving the plan ends Gantt only, so coming back shows the table again.
+  useEffect(() => { if (!onGantt) setGanttOnly(false) }, [onGantt])
   const replaceAll = useCallback((data: AppState) => dispatch({ type: 'replaceAll', state: data }), [])
 
   const toast = useCallback((message: string, action?: ToastState['action']) => setToastMsg({ message, action }), [])
@@ -213,6 +219,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return setDialog({ kind: 'search' })
     }
     if (typingIn(e.target) || dialog) return
+    if (e.key === 'Escape' && presenting) return setGanttOnly(false)
     if (e.ctrlKey || e.metaKey) {
       if (e.altKey || (key !== 'z' && key !== 'y')) return
       e.preventDefault()
@@ -247,6 +254,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
     if (key === 'c') return act(() => dispatch({ type: 'setView', view: 'calendar' }))
     if (key === 't' && project.view === 'gantt') return act(() => gantt.current?.scrollToToday())
+    if (key === 'g' && project.view === 'gantt') return act(() => setGanttOnly((v) => !v))
     if (key === 'n') {
       if (project.view === 'gantt') act(() => gantt.current?.addTask())
       else if (project.view === 'board') act(() => setDialog({ kind: 'ticket' }))
@@ -368,7 +376,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   }
 
   return (
-    <div className="app">
+    <div className={`app${presenting ? ' presenting' : ''}`}>
       <aside className="rail">
         <div className="brand">Project Management Central<small>Plans · Gantt · Tickets</small></div>
         <button className="btn search-open" onClick={() => setDialog({ kind: 'search' })} title="Find tasks, tickets, RAID items, stakeholders and change requests (/ or Ctrl+K)" aria-keyshortcuts="/ Control+K">
@@ -447,8 +455,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       </aside>
 
       <main className="main">
-        {demo && <DemoBanner onGo={goDemo} onReset={resetDemo} onLeave={leaveDemo} />}
-        <ReminderBanner file={dataFile} />
+        {demo && !presenting && <DemoBanner onGo={goDemo} onReset={resetDemo} onLeave={leaveDemo} />}
+        {!presenting && <ReminderBanner file={dataFile} />}
         {showProgram ? (
           <ProgramView
             state={state}
@@ -467,6 +475,40 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               {importButton}
             </div>
           </div>
+        ) : presenting ? (
+          <>
+            <div className="present-bar">
+              <h1>{project.name}</h1>
+              <div className="tools">
+                <div className="seg" role="group" aria-label="Zoom">
+                  {ZOOMS.map((z) => (
+                    <button key={z} aria-pressed={project.zoom === z} onClick={() => dispatch({ type: 'setZoom', zoom: z })}>{capitalize(z)}</button>
+                  ))}
+                </div>
+                <div className="seg" role="group" aria-label="Show on the chart">
+                  <button aria-pressed={critical} onClick={() => setCritical((v) => !v)} title="Highlight the tasks that set the finish date">Critical path</button>
+                  {project.baseline && <button aria-pressed={showBaseline} onClick={() => setShowBaseline((v) => !v)} title="Show the saved baseline under each bar">Baseline</button>}
+                  <button aria-pressed={flags} onClick={() => setFlags((v) => !v)} title="Flag overdue tasks and tasks finishing later than the baseline">Flags</button>
+                </div>
+                <button className="btn" onClick={() => gantt.current?.scrollToToday()} aria-keyshortcuts="T">Today</button>
+                <button className="btn primary" onClick={() => setGanttOnly(false)} title="Show the task table, sidebar and toolbar again (Esc or G)" aria-keyshortcuts="Escape G">Show plan</button>
+              </div>
+            </div>
+            {whatIf.active && <WhatIfPanel state={state} project={project} whatIf={whatIf} onRaiseChange={(preset) => setDialog({ kind: 'change', preset })} />}
+            <GanttChart
+              ref={gantt}
+              project={whatIf.chartProject(project)}
+              dispatch={whatIf.dispatch}
+              onEditTask={(task) => setDialog({ kind: 'task', task })}
+              toast={toast}
+              details={details}
+              critical={critical || whatIf.active}
+              showBaseline={showBaseline || whatIf.active}
+              flags={flags}
+              program={whatIf.preview}
+              chartOnly
+            />
+          </>
         ) : (
           <>
             <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} onHistory={() => setDialog({ kind: 'history' })} />
@@ -585,6 +627,12 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       {details ? 'Hide columns' : 'Show columns'}
                     </button>
                     <button className="btn" onClick={() => gantt.current?.scrollToToday()}>Today</button>
+                    <button
+                      className="btn"
+                      onClick={() => setGanttOnly(true)}
+                      title="Hide the task table, sidebar and toolbar to show the chart alone, for presenting (G)"
+                      aria-keyshortcuts="G"
+                    >Gantt only</button>
                     <ExportMenu title="Download the plan, Gantt chart and RAID log as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => gantt.current?.addTask()}>+ Task</button>
                   </>
