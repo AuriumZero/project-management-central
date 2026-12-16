@@ -38,6 +38,11 @@ export interface Sheet {
   /** Range for filter buttons, e.g. `A1:K20`. */
   autoFilter?: string
   landscape?: boolean
+  /**
+   * Excel outline (row grouping) level for each row, 0 for none. Rows group
+   * under the row above them, as in a task list with the parent first.
+   */
+  outline?: number[]
 }
 
 export interface Workbook {
@@ -122,14 +127,18 @@ function sheetXml(sheet: Sheet, selected: boolean): string {
       if (typeof cell.v === 'number') return `<c r="${ref(r, c)}"${s}><v>${cell.v}</v></c>`
       return `<c r="${ref(r, c)}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(cell.v)}</t></is></c>`
     }).join('')
-    return `<row r="${r + 1}">${body}</row>`
+    const level = sheet.outline?.[r] ?? 0
+    return `<row r="${r + 1}"${level ? ` outlineLevel="${level}"` : ''}>${body}</row>`
   }).join('')
   const filter = sheet.autoFilter ? `<autoFilter ref="${sheet.autoFilter}"/>` : ''
   const merges = sheet.merges?.length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''
   const setup = sheet.landscape ? '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>' : ''
+  const levels = Math.max(0, ...(sheet.outline ?? []))
+  // Summary rows above their detail, so each parent sits on top of its group.
+  const props = (levels ? '<outlinePr summaryBelow="0"/>' : '') + (sheet.landscape ? '<pageSetUpPr fitToPage="1"/>' : '')
   return `${XML}<worksheet xmlns="${MAIN}" xmlns:r="${REL}">`
-    + (sheet.landscape ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '')
-    + `${views}<sheetFormatPr defaultRowHeight="15"/>${cols}<sheetData>${rows}</sheetData>${filter}${merges}`
+    + (props ? `<sheetPr>${props}</sheetPr>` : '')
+    + `${views}<sheetFormatPr defaultRowHeight="15"${levels ? ` outlineLevelRow="${levels}"` : ''}/>${cols}<sheetData>${rows}</sheetData>${filter}${merges}`
     + `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>${setup}</worksheet>`
 }
 

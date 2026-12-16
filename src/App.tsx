@@ -40,6 +40,7 @@ import type { SheetData } from './lib/xlsxRead'
 import { historyReducer, initHistory } from './state/history'
 import { useWhatIf } from './state/useWhatIf'
 import { WhatIfPanel } from './components/WhatIf'
+import { ExportMenu } from './components/ExportMenu'
 import { useDataFile } from './state/useDataFile'
 import { currentProject } from './state/reducer'
 
@@ -299,6 +300,17 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     }
   }
 
+  const exportSmartsheet = async () => {
+    if (!project) return
+    try {
+      const { downloadSmartsheet } = await import('./lib/smartsheet')
+      downloadSmartsheet(project, state)
+      toast('Saved a Smartsheet-ready file. In Smartsheet, use Import, then Microsoft Excel. Its second tab has the steps.')
+    } catch {
+      toast("The Smartsheet file couldn't be created. Try again.")
+    }
+  }
+
   const onImportFile = async (file: File | undefined) => {
     if (!file) return
     try {
@@ -484,7 +496,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, RAID log, budget and change requests as an Excel file">Export to Excel</button>
+                    <ExportMenu title="Download the plan, RAID log, budget and change requests as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => setDialog({ kind: 'change' })}>+ Change request</button>
                   </>
                 ) : project.view === 'budget' ? (
@@ -498,7 +510,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
                     <button className="btn" onClick={() => importInput.current?.click()} title="Add budget lines from an .xlsx or .csv file with an IO/PO number column and Approved, Committed or Spent amounts">Import</button>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, Gantt chart, RAID log, stakeholders and budget as an Excel file">Export to Excel</button>
+                    <ExportMenu title="Download the plan, Gantt chart, RAID log, stakeholders and budget as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => setDialog({ kind: 'budget' })}>+ Budget line</button>
                   </>
                 ) : project.view === 'stakeholders' ? (
@@ -507,7 +519,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, Gantt chart, RAID log and stakeholder register as an Excel file">Export to Excel</button>
+                    <ExportMenu title="Download the plan, Gantt chart, RAID log and stakeholder register as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
                   </>
                 ) : project.view === 'risks' ? (
@@ -516,7 +528,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
                       <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
                     </div>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, Gantt chart and RAID log as an Excel file">Export to Excel</button>
+                    <ExportMenu title="Download the plan, Gantt chart and RAID log as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => risks.current?.addRisk()} title="Add a risk, or an item of the type you're showing">+ Item</button>
                   </>
                 ) : (
@@ -575,7 +587,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                       {details ? 'Hide columns' : 'Show columns'}
                     </button>
                     <button className="btn" onClick={() => gantt.current?.scrollToToday()}>Today</button>
-                    <button className="btn" onClick={() => void exportExcel()} disabled={!hasContent(project)} title="Download the plan, Gantt chart and RAID log as an Excel file">Export to Excel</button>
+                    <ExportMenu title="Download the plan, Gantt chart and RAID log as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
                     <button className="btn primary" onClick={() => gantt.current?.addTask()}>+ Task</button>
                   </>
                 )}

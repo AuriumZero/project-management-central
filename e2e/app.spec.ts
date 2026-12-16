@@ -86,6 +86,11 @@ test('writes a status report and exports to Excel', async ({ page }) => {
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export to Excel' }).click()
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/)
+
+  const smartsheet = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'More export options' }).click()
+  await page.getByRole('menuitem', { name: /Smartsheet-ready Excel/ }).click()
+  expect((await smartsheet).suggestedFilename()).toMatch(/-smartsheet-.*\.xlsx$/)
 })
 
 test('switches to the dark theme and remembers it', async ({ page }) => {
