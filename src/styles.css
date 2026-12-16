@@ -896,3 +896,12 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 .hist-by { font-weight: 600; color: var(--fg) }
 .hist-lines { display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere }
 @media (max-width: 560px) { .hist-trail li { grid-template-columns: 1fr } .hist-meta { flex-direction: row; gap: 8px } }
+
+/* Export to Excel with its menu of other formats. */
+.split { position: relative; display: inline-flex }
+.split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0 }
+.split > .caret { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 6px 8px; color: var(--muted) }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 280px; max-width: 340px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 6px 20px rgba(0,0,0,.14); padding: 4px; display: flex; flex-direction: column }
+.menu [role="menuitem"] { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: calc(var(--r) - 2px); display: flex; flex-direction: column; gap: 2px; color: var(--fg) }
+.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--accent-soft) }
+.menu small { color: var(--muted); font-size: 12px }
