@@ -6,6 +6,7 @@ import { addWorkdays } from './lib/calendar'
 import { fromDay, toDay, today } from './lib/dates'
 import { loadState, seedState, STORAGE_KEY } from './lib/storage'
 import { seedOnPlan } from './test/seed'
+import { showColumns } from './test/ui'
 
 const renderApp = () => {
   const user = userEvent.setup()
@@ -20,7 +21,30 @@ describe('App', () => {
     expect(screen.getByDisplayValue('Wireframes')).toBeInTheDocument()
     // Row 0 is the whole project, rolled up from every task.
     expect(screen.getByLabelText('Project name')).toHaveValue('Website relaunch (example)')
-    expect(screen.getByText('Open tickets').previousElementSibling).toHaveTextContent('6')
+    expect(screen.getByText('6 open tickets')).toBeInTheDocument()
+  })
+
+  it('keeps the full header on the dashboard and one line on the working tabs, with undo on every tab', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedState()} />)
+    // Dashboard: description and stat tiles.
+    expect(screen.getByText('Timeline')).toBeInTheDocument()
+    for (const tab of ['Plan & Gantt', 'Tickets', 'RAID log', 'Stakeholders', 'Budget', 'Changes']) {
+      await user.click(screen.getByRole('tab', { name: tab }))
+      expect(screen.queryByText('Timeline')).not.toBeInTheDocument()
+      expect(screen.getByText(/^(On track|At risk|Off track)$/)).toBeInTheDocument()
+      expect(screen.getByText(/% complete$/)).toBeInTheDocument()
+      // One Undo/Redo pair beside History, one Export, on every working tab.
+      expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: 'Export to Excel' })).toHaveLength(1)
+    }
+    // Plan settings live in the Options menu, and still work from there.
+    await user.click(screen.getByRole('tab', { name: 'Plan & Gantt' }))
+    await user.click(screen.getByRole('button', { name: 'Options ▾' }))
+    await user.click(screen.getByRole('menuitemradio', { name: '7 days a week' }))
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).projects[0].workWeek).toBe('all')
+    await user.click(screen.getByRole('button', { name: 'Options ▾' }))
+    expect(screen.getByRole('menuitemradio', { name: '7 days a week' })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('opens the sample on the dashboard, which links to the work behind it', async () => {
@@ -148,7 +172,7 @@ describe('App', () => {
 
   it('fills in a new row column by column', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     await user.click(screen.getByRole('button', { name: '+ Add task' }))
     await user.keyboard('Press kit')
     await user.tab()
@@ -195,7 +219,7 @@ describe('App', () => {
 
   it('adds a task from any column when Enter is pressed on the last row', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     await user.click(screen.getByLabelText('Assignee of Launch'))
     await user.keyboard('{Enter}')
     expect(screen.getByDisplayValue('New task')).toHaveFocus()
@@ -233,7 +257,7 @@ describe('App', () => {
 
   it('pastes several columns, starting from the column you paste into', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     await user.click(screen.getByRole('button', { name: '+ Task' }))
     await user.paste('Brief\t11/16/2026\t\t3\t\tRobin\t50%\nShoot\t11/23/2026\t\t2\t\tSam\t0')
     const saved = loadState()!.projects[0].tasks
@@ -294,7 +318,7 @@ describe('App', () => {
     expect(handle).toHaveAttribute('aria-valuenow', '354')
     expect(JSON.parse(localStorage.getItem('pmc.ui.planColumns')!)).toEqual({ name: 354 })
 
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     screen.getByRole('separator', { name: 'Resize the Assignee column' }).focus()
     await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
     expect(screen.getByRole('separator', { name: 'Resize the Assignee column' })).toHaveAttribute('aria-valuenow', '160')
@@ -346,7 +370,8 @@ describe('App', () => {
 
   it('sets holidays per project: US federal ones and custom days', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: /^Holidays/ }))
+    await user.click(screen.getByRole('button', { name: 'Options ▾' }))
+    await user.click(screen.getByRole('menuitem', { name: /^Holidays/ }))
     const dialog = screen.getByRole('dialog', { name: 'Holidays' })
     await user.click(within(dialog).getByRole('checkbox', { name: /US federal holidays/ }))
     expect(within(dialog).getByText('Thanksgiving Day')).toBeInTheDocument()
@@ -357,7 +382,9 @@ describe('App', () => {
     fireEvent.change(within(dialog).getByLabelText('Date'), { target: { value: '2026-12-24' } })
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Holidays · US + 1' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Options ▾' }))
+    expect(screen.getByRole('menuitem', { name: /^Holidays · US \+ 1…/ })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
     expect(saved.projects[0]).toMatchObject({ usHolidays: true, customHolidays: [{ name: 'Christmas Eve', date: '2026-12-24', yearly: true }] })
   })
@@ -382,7 +409,7 @@ describe('App', () => {
 
   it('has a Status column that keeps % complete in step', async () => {
     const user = renderApp()
-    if (screen.queryByRole('button', { name: 'Show columns' })) await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     const status = screen.getByLabelText('Status of Front end') as HTMLSelectElement
     expect(status).toHaveValue('scheduled')
     // Any status can be picked, whatever the dates say.
@@ -484,7 +511,7 @@ describe('App', () => {
 
   it('offers to close a task\'s open tickets when it is finished', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     const pct = screen.getByLabelText('Percent complete for Wireframes')
     await user.clear(pct)
     await user.type(pct, '100{Enter}')
@@ -599,7 +626,7 @@ describe('App', () => {
 
   it('links tasks by typing predecessors and pushes the successor later', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     const launchRow = screen.getByDisplayValue('Launch').closest('[role=row]') as HTMLElement
     const preds = within(launchRow).getByLabelText('Predecessors of Launch')
     // Launch (row 12) already follows Build (row 8). Add a 2-day lag after it.
@@ -614,7 +641,7 @@ describe('App', () => {
 
   it('rejects a predecessor that would make a loop', async () => {
     const user = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     const preds = screen.getByLabelText('Predecessors of Stakeholder interviews')
     await user.type(preds, '3{Enter}')
     expect(screen.getByRole('status')).toHaveTextContent('That link would make a loop')

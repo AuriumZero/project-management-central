@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
 import { seedProgram } from '../test/seed'
+import { showColumns } from '../test/ui'
 
 describe('Schedule what-if', () => {
   it('previews a slip without changing the plan, then applies it as one undo step', async () => {
@@ -39,7 +40,7 @@ describe('Schedule what-if', () => {
     const user = userEvent.setup()
     render(<App initialState={seedProgram()} />)
     await user.click(screen.getByRole('button', { name: 'What-if' }))
-    if (screen.queryByRole('button', { name: 'Show columns' })) await user.click(screen.getByRole('button', { name: 'Show columns' }))
+    await showColumns(user)
     const days = screen.getByLabelText('Days for Front end')
     await user.clear(days)
     await user.type(days, '20{Enter}')

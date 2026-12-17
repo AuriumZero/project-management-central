@@ -31,7 +31,7 @@ export function ExportMenu({ title, disabled, onExcel, onSmartsheet }: Props) {
 
   return (
     <div className="split" ref={box}>
-      <button className="btn" onClick={onExcel} disabled={disabled} title={title}>Export to Excel</button>
+      <button className="btn" onClick={onExcel} disabled={disabled} title={title} aria-label="Export to Excel">Export</button>
       <button
         className="btn caret" onClick={() => setOpen((o) => !o)} disabled={disabled}
         aria-label="More export options" aria-haspopup="menu" aria-expanded={open} title="More export options"
