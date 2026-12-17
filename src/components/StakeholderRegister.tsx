@@ -10,6 +10,7 @@ import { IMPACTS } from '../lib/types'
 import type { Impact, Project, Stakeholder } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
+import { openOnRowClick } from './rowClick'
 
 interface RegisterProps {
   project: Project
@@ -144,7 +145,7 @@ export function StakeholderRegister({ project, onEdit, todayDay = today() }: Reg
               const eng = engagement(s)
               const summary = impactSummary(items)
               return (
-                <tr key={s.id} data-id={s.id} className={roleOf.has(s.id) ? `sh-hit ${roleOf.get(s.id)!.role}` : undefined}>
+                <tr key={s.id} data-id={s.id} className={`clickable${roleOf.has(s.id) ? ` sh-hit ${roleOf.get(s.id)!.role}` : ''}`} onClick={openOnRowClick(() => onEdit(s))}>
                   <td className="sh-who">
                     <button className="sh-name" onClick={() => onEdit(s)}>{s.name || 'Unnamed'}</button>
                     {s.role && <div className="sh-role">{s.role}</div>}
@@ -160,7 +161,7 @@ export function StakeholderRegister({ project, onEdit, todayDay = today() }: Reg
                     {summary.length ? <ul className="sh-summary">{summary.map((l) => <li key={l}>{l}</li>)}</ul> : <span className="note">No changes</span>}
                   </td>
                   <td className="r-actions">
-                    <button className="row-btn" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`} title="Edit">✎</button>
+                    <button className="btn ghost small row-edit" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`} title="Edit this stakeholder">Edit</button>
                   </td>
                 </tr>
               )

@@ -162,9 +162,7 @@ h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; lette
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; width: min(560px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.25) }
 .modal h2 { font-size: 19px }
 .modal.wide { width: min(860px, 100%) }
-.report-opts { grid-template-columns: 1.4fr 1fr 1fr 1fr }
 .report-check { display: flex; gap: 6px; align-items: center; font-size: 13px }
-.report-text { width: 100%; min-height: 340px; height: 48vh; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap }
 .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0 }
 .field.full { grid-column: 1 / -1 }
@@ -904,3 +902,29 @@ kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom
 /* Tab names stay on one line; a narrow window scrolls the tab strip instead. */
 .toolbar .tabs { max-width: 100%; overflow-x: auto }
 .tabs button { white-space: nowrap; flex: none }
+
+/* Sidebar: theme switch above Search, then where your work is saved. */
+.theme-switch { display: flex }
+.theme-switch button { flex: 1 }
+.rail > .datafile { flex-basis: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r) }
+.split.new-project { display: flex }
+.split.new-project > .btn:first-child { flex: 1 }
+.split.new-project .menu { left: 0; right: 0; min-width: 0; max-width: none }
+
+/* Rows that open their editor when clicked anywhere, with a plain Edit button at the end. */
+tr.clickable { cursor: pointer }
+tr.clickable:hover > td { background: color-mix(in srgb, var(--accent-soft) 45%, transparent) }
+tr.clickable input, tr.clickable select, tr.clickable textarea { cursor: auto }
+.btn.ghost.row-edit { color: var(--accent) }
+tr.clickable:hover .row-edit { border-color: var(--line); background: var(--surface) }
+
+/* Status report: options on the left, the report and Copy on the right, all in view at once. */
+.modal.report { width: min(1180px, 100%) }
+.report-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 20px; align-items: stretch }
+.report-opts { display: flex; flex-direction: column; gap: 14px; min-width: 0 }
+.report-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.report-preview { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.report-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.report-preview-head .field-label { font-size: 12px; font-weight: 600; color: var(--muted) }
+.report-text { width: 100%; flex: 1; min-height: 340px; height: 62vh; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; resize: vertical }
+@media (max-width: 860px) { .report-layout { grid-template-columns: 1fr } .report-text { height: 48vh } }

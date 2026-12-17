@@ -13,6 +13,7 @@ import { Cell } from './Cell'
 import { changeId, costText } from '../lib/changes'
 import { ProgramEarnedValue } from './EarnedValue'
 import { today } from '../lib/dates'
+import { openOnRowClick } from './rowClick'
 
 export const kindName = (kind: BudgetLine['kind']) => (kind === 'io' ? 'IO' : 'PO')
 
@@ -201,7 +202,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
             {shown.map(({ line, totals: t }) => {
               const others = sharedWith.get(refKey(line.ref))
               return (
-                <tr key={line.id} data-id={line.id} className={isFlagged(t.state) ? `b-flagged ${t.state}` : undefined}>
+                <tr key={line.id} data-id={line.id} className={`clickable${isFlagged(t.state) ? ` b-flagged ${t.state}` : ''}`} onClick={openOnRowClick(() => onEdit(line))}>
                   <td className="b-ref">
                     <button className="sh-name" onClick={() => onEdit(line)}>{line.ref.trim() || 'No number'}</button>
                     <div className="b-kind">{kindName(line.kind)}{others && <span title={`The same number funds ${others.join(', ')} too`}> · shared with {others.join(', ')}</span>}</div>
@@ -221,7 +222,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
                       : <span className="note">–</span>}
                   </td>
                   <td className="r-actions">
-                    <button className="btn ghost small b-edit" onClick={() => onEdit(line)} aria-label={`Edit ${line.ref}`} title="Edit every field: number, type, vendor, amounts, tasks and notes">Edit</button>
+                    <button className="btn ghost small b-edit row-edit" onClick={() => onEdit(line)} aria-label={`Edit ${line.ref}`} title="Edit every field: number, type, vendor, amounts, tasks and notes">Edit</button>
                   </td>
                 </tr>
               )
