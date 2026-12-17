@@ -6,7 +6,7 @@ import type { Hit, HitKind, SearchFilters } from '../lib/search'
 import type { AppState } from '../lib/types'
 import { Modal } from './Modal'
 
-const KIND_LABEL: Record<HitKind, string> = { task: 'Task', ticket: 'Ticket', raid: 'RAID', stakeholder: 'Stakeholder', change: 'Change' }
+const KIND_LABEL: Record<HitKind, string> = { task: 'Task', ticket: 'Ticket', raid: 'RAID', stakeholder: 'Stakeholder', raci: 'RACI', change: 'Change' }
 
 // The query and filters stay put between openings in this tab, so searching again picks up where you left off.
 const KEY = 'pmc.search'

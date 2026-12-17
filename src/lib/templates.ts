@@ -1,7 +1,8 @@
 import { addWorkdays, calendarOf, snapWorkday, workdayOffset } from './calendar'
 import { fromDay, toDay } from './dates'
 import { duration, schedule } from './plan'
-import type { Dependency, ISODate, Project, ProjectTemplate, Risk, Stakeholder, Task, TemplateTask } from './types'
+import { hasRaci, roleName, rowName } from './raci'
+import type { Dependency, ISODate, Project, ProjectTemplate, Raci, RaciRole, RaciRow, Risk, Stakeholder, Task, TemplateTask } from './types'
 
 // Project templates: a plan's structure (tasks, links, lengths, who does
 // what) saved without its dates, to start new projects from. Pure.
@@ -13,6 +14,8 @@ export interface TemplateOptions {
   risks: boolean
   /** Keep the stakeholder register, without contact details. */
   stakeholders: boolean
+  /** Keep the RACI matrix's rows and letters, with roles in place of people's names. */
+  raci?: boolean
 }
 
 /** Saves a project's plan as a template. Dates become working-day offsets from its first start. */
@@ -42,6 +45,7 @@ export function templateFromProject(project: Project, name: string, opts: Templa
       affectedBy: affectedBy.filter((x) => taskIds.has(x)),
     }))
     : []
+  const raci = opts.raci && project.raci && hasRaci(project.raci) ? templateRaci(project, taskIds) : undefined
   return {
     id,
     name: name.trim() || project.name,
@@ -50,8 +54,27 @@ export function templateFromProject(project: Project, name: string, opts: Templa
     tasks,
     ...(risks.length ? { risks } : {}),
     ...(stakeholders.length ? { stakeholders } : {}),
+    ...(raci ? { raci } : {}),
     saved,
   }
+}
+
+/**
+ * The matrix without names: a stakeholder's column becomes their role (or
+ * their name if they have no role). Typed columns stay as typed, and so do
+ * rows; plan rows keep pointing at their task, which the template keeps.
+ */
+function templateRaci(project: Project, taskIds: Set<string>): Raci {
+  const raci = project.raci!
+  const roles = raci.roles.map((r): RaciRole => {
+    const s = r.stakeholder ? project.stakeholders?.find((x) => x.id === r.stakeholder) : undefined
+    return { id: r.id, name: s ? s.role.trim() || s.name.trim() || 'Unnamed' : roleName(r, project.stakeholders).name }
+  })
+  const rows = raci.rows.map((r): RaciRow => {
+    const { task: _t, name: _n, ...rest } = r
+    return r.task && taskIds.has(r.task) ? { ...rest, task: r.task } : { ...rest, name: rowName(r, project.tasks) }
+  })
+  return { rows, roles }
 }
 
 export interface NewProjectFields {
@@ -92,6 +115,22 @@ export function projectFromTemplate(template: ProjectTemplate, fields: NewProjec
   const stakeholders: Stakeholder[] = (template.stakeholders ?? []).map((s) => ({
     ...s, id: makeId(), contact: '', owns: mapIds(s.owns), affectedBy: mapIds(s.affectedBy),
   }))
+  // RACI rows and columns get fresh ids too, and letters follow their column.
+  const raciIds = new Map<string, string>()
+  const makeIdFor = (old: string) => { if (!raciIds.has(old)) raciIds.set(old, makeId()); return raciIds.get(old)! }
+  const mapCells = (cells: NonNullable<RaciRow['cells']>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [makeIdFor(k), v]))
+  // Columns name roles. Where a stakeholder from the template has that role (or name), the column is theirs.
+  const raci: Raci | undefined = template.raci && hasRaci(template.raci) ? {
+    rows: template.raci.rows.map((r) => {
+      const { task: _t, ...rest } = r
+      return { ...rest, id: makeIdFor(r.id), ...(r.task && ids.has(r.task) ? { task: ids.get(r.task)! } : { name: r.name || 'Untitled activity' }), ...(r.cells ? { cells: mapCells(r.cells) } : {}) }
+    }),
+    roles: template.raci.roles.map((r) => {
+      const label = (r.name ?? '').trim().toLowerCase()
+      const who = label ? stakeholders.find((s) => s.role.trim().toLowerCase() === label) ?? stakeholders.find((s) => s.name.trim().toLowerCase() === label) : undefined
+      return who ? { id: makeIdFor(r.id), stakeholder: who.id } : { id: makeIdFor(r.id), name: r.name || 'Unnamed' }
+    }),
+  } : undefined
   return {
     ...fields,
     tasks: schedule(tasks, cal),
@@ -102,6 +141,7 @@ export function projectFromTemplate(template: ProjectTemplate, fields: NewProjec
     zoom: 'day',
     workWeek: template.workWeek,
     ...(stakeholders.length ? { stakeholders } : {}),
+    ...(raci ? { raci } : {}),
   }
 }
 

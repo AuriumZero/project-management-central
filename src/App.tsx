@@ -20,6 +20,8 @@ import { SearchDialog } from './components/Search'
 import { ShortcutsDialog } from './components/Shortcuts'
 import { StatusReportDialog } from './components/StatusReport'
 import { StakeholderDialog, StakeholderRegister } from './components/StakeholderRegister'
+import { RaciMatrix, RaciRolesDialog, RaciRowsDialog, showRaciItem } from './components/Raci'
+import { rowsNeedingAttention } from './lib/raci'
 import type { RiskLogHandle } from './components/RiskLog'
 import { TicketBoard } from './components/TicketBoard'
 import { isFiltered, NO_FILTERS } from './components/TicketBoard'
@@ -53,6 +55,8 @@ type Dialog =
   | { kind: 'stakeholder'; stakeholder?: Stakeholder }
   | { kind: 'budget'; line?: BudgetLine }
   | { kind: 'change'; change?: ChangeRequest; preset?: Partial<ChangeRequest> }
+  | { kind: 'raciRows' }
+  | { kind: 'raciRoles' }
   | { kind: 'holidays' }
   | { kind: 'baseline' }
   | { kind: 'report' }
@@ -65,7 +69,7 @@ type Dialog =
   | { kind: 'import'; fileName: string; sheets: SheetData[] }
 
 /** Tab order, for the 1–9 shortcuts. */
-const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'budget', 'changes', 'closeout']
+const VIEWS: readonly View[] = ['dashboard', 'gantt', 'board', 'risks', 'stakeholders', 'raci', 'budget', 'changes', 'closeout']
 /** Program tab order, for 1–6 while the program shows. */
 const PROGRAM_TABS: readonly ProgramTab[] = ['dashboard', 'timeline', 'dependencies', 'budget', 'lessons']
 
@@ -79,10 +83,10 @@ const isOfflineCopy = typeof location !== 'undefined' && location.protocol === '
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /** Whether the project has anything to export. */
-const hasContent = (p: Project) => p.tasks.length > 0 || p.risks.length > 0 || !!p.stakeholders?.length || !!p.budget?.length || !!p.changes?.length
+const hasContent = (p: Project) => p.tasks.length > 0 || p.risks.length > 0 || !!p.stakeholders?.length || !!p.raci?.rows.length || !!p.budget?.length || !!p.changes?.length
 
 /** The workbook holds every part of the project, whichever tab you export from. */
-const EXPORT_TITLE = 'Download the plan, Gantt chart, tickets, RAID log, stakeholders, budget and change requests as an Excel file'
+const EXPORT_TITLE = 'Download the plan, Gantt chart, tickets, RAID log, stakeholders, RACI, budget and change requests as an Excel file'
 
 /** e.g. ` · US + 2` on the toolbar button, empty when no holidays are on. */
 function holidayLabel(p: Project): string {
@@ -153,6 +157,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   const [flags, setFlags] = usePref('pmc.ui.flags', true)
   // Which part of the Budget tab shows: the IO/PO lines or earned value.
   const [earned, setEarned] = usePref('pmc.ui.earnedValue', false)
+  // RACI: only the rows missing an A or an R, or with more than one A.
+  const [raciProblems, setRaciProblems] = useState(false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const gantt = useRef<GanttHandle>(null)
   const risks = useRef<RiskLogHandle>(null)
@@ -254,7 +260,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       return
     }
     if (!project) return
-    const view = /^[1-8]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
+    const view = /^[1-9]$/.test(e.key) ? VIEWS[Number(e.key) - 1] : undefined
     if (view) return act(() => dispatch({ type: 'setView', view }))
     if (key === 'r') return act(() => setDialog({ kind: 'report' }))
     if (key === 'c') return act(() => dispatch({ type: 'setView', view: 'calendar' }))
@@ -265,6 +271,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       else if (project.view === 'board') act(() => setDialog({ kind: 'ticket' }))
       else if (project.view === 'risks') act(() => risks.current?.addRisk())
       else if (project.view === 'stakeholders') act(() => setDialog({ kind: 'stakeholder' }))
+      else if (project.view === 'raci') act(() => setDialog({ kind: 'raciRows' }))
       else if (project.view === 'budget') act(() => setDialog({ kind: 'budget' }))
       else if (project.view === 'changes') act(() => setDialog({ kind: 'change' }))
       else if (project.view === 'closeout') act(() => closeout.current?.addLesson())
@@ -287,7 +294,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     selectProject(hit.project.id)
     if (hit.kind === 'task') return setDialog({ kind: 'task', task: hit.item })
     if (hit.kind === 'raid') showRaidItem(hit.item)
-    const view = ({ ticket: 'board', raid: 'risks', stakeholder: 'stakeholders', change: 'changes' } as const)[hit.kind]
+    if (hit.kind === 'raci') { showRaciItem(hit.item.id); setRaciProblems(false) }
+    const view = ({ ticket: 'board', raid: 'risks', stakeholder: 'stakeholders', raci: 'raci', change: 'changes' } as const)[hit.kind]
     dispatch({ type: 'setView', view })
     if (hit.kind === 'ticket') setDialog({ kind: 'ticket', ticket: hit.item })
     if (hit.kind === 'stakeholder') setDialog({ kind: 'stakeholder', stakeholder: hit.item })
@@ -389,7 +397,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
             <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)} title={t === 'system' ? 'Follow your system setting' : `${label} theme (D switches)`}>{label}</button>
           ))}
         </div>
-        <button className="btn search-open" onClick={() => setDialog({ kind: 'search' })} title="Find tasks, tickets, RAID items, stakeholders and change requests (/ or Ctrl+K)" aria-keyshortcuts="/ Control+K">
+        <button className="btn search-open" onClick={() => setDialog({ kind: 'search' })} title="Find tasks, tickets, RAID items, stakeholders, RACI rows and change requests (/ or Ctrl+K)" aria-keyshortcuts="/ Control+K">
           <span>Search</span><kbd aria-hidden="true">/</kbd>
         </button>
         {/* Where your work is saved, near the top: losing it is the biggest risk with browser storage. */}
@@ -537,6 +545,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 <button role="tab" aria-selected={project.view === 'board'} onClick={() => dispatch({ type: 'setView', view: 'board' })}>Tickets</button>
                 <button role="tab" aria-selected={project.view === 'risks'} onClick={() => dispatch({ type: 'setView', view: 'risks' })}>RAID log</button>
                 <button role="tab" aria-selected={project.view === 'stakeholders'} onClick={() => dispatch({ type: 'setView', view: 'stakeholders' })}>Stakeholders</button>
+                <button role="tab" aria-selected={project.view === 'raci'} onClick={() => dispatch({ type: 'setView', view: 'raci' })} title="Who is Responsible, Accountable, Consulted and Informed for each activity">RACI</button>
                 <button role="tab" aria-selected={project.view === 'budget'} onClick={() => dispatch({ type: 'setView', view: 'budget' })}>Budget</button>
                 <button role="tab" aria-selected={project.view === 'changes'} onClick={() => dispatch({ type: 'setView', view: 'changes' })}>Changes</button>
                 <button role="tab" aria-selected={project.view === 'closeout'} onClick={() => dispatch({ type: 'setView', view: 'closeout' })}>Close-out</button>
@@ -600,6 +609,13 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                         </span>
                       )}
                       {isFiltered(filters) && <button className="btn ghost small" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}
+                    </div>
+                  ) : project.view === 'raci' ? (
+                    <div className="seg" role="group" aria-label="RACI rows">
+                      <button aria-pressed={!raciProblems} onClick={() => setRaciProblems(false)}>All rows</button>
+                      <button aria-pressed={raciProblems} onClick={() => setRaciProblems(true)} title="Rows with no A, more than one A, or no R">
+                        Needs attention<span className="seg-n">{project.raci ? rowsNeedingAttention(project.raci).length : 0}</span>
+                      </button>
                     </div>
                   ) : project.view === 'budget' ? (
                     <div className="seg" role="group" aria-label="Budget view">
@@ -671,6 +687,10 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                     : project.view === 'board' ? <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
                     : project.view === 'risks' ? <button className="btn primary" onClick={() => risks.current?.addRisk()} title="Add a risk, or an item of the type you're showing">+ Item</button>
                     : project.view === 'stakeholders' ? <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
+                    : project.view === 'raci' ? <>
+                      <button className="btn" onClick={() => setDialog({ kind: 'raciRoles' })} title="Add people from the stakeholder register, or type a name or role">+ Person or role</button>
+                      <button className="btn primary" onClick={() => setDialog({ kind: 'raciRows' })} title="Add tasks from the plan, or type your own activities">+ Rows</button>
+                    </>
                     : project.view === 'budget' ? <button className="btn primary" onClick={() => setDialog({ kind: 'budget' })}>+ Budget line</button>
                     : <button className="btn primary" onClick={() => setDialog({ kind: 'change' })}>+ Change request</button>}
                 </div>
@@ -706,6 +726,16 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               <CalendarView state={state} project={project} onOpen={openItem} toast={toast} />
             ) : project.view === 'changes' ? (
               <ChangeLog project={project} onEdit={(change) => setDialog({ kind: 'change', change })} />
+            ) : project.view === 'raci' ? (
+              <RaciMatrix
+                project={project}
+                dispatch={dispatch}
+                toast={toast}
+                onlyProblems={raciProblems}
+                onShowAll={() => setRaciProblems(false)}
+                onAddRows={() => setDialog({ kind: 'raciRows' })}
+                onAddRoles={() => setDialog({ kind: 'raciRoles' })}
+              />
             ) : project.view === 'stakeholders' ? (
               <StakeholderRegister project={project} onEdit={(stakeholder) => setDialog({ kind: 'stakeholder', stakeholder })} />
             ) : project.view === 'risks' ? (
@@ -744,6 +774,8 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
       {dialog?.kind === 'stakeholder' && project && <StakeholderDialog {...dialogProps} project={project} stakeholder={dialog.stakeholder} />}
       {dialog?.kind === 'budget' && project && <BudgetLineDialog {...dialogProps} project={project} program={state} line={dialog.line} />}
       {dialog?.kind === 'change' && project && <ChangeDialog {...dialogProps} project={project} change={dialog.change} preset={dialog.preset} />}
+      {dialog?.kind === 'raciRows' && project && <RaciRowsDialog dispatch={dispatch} onClose={closeDialog} project={project} />}
+      {dialog?.kind === 'raciRoles' && project && <RaciRolesDialog dispatch={dispatch} onClose={closeDialog} project={project} />}
       {dialog?.kind === 'holidays' && project && <HolidaysDialog {...dialogProps} project={project} />}
       <ChooseDataDialog file={dataFile} />
       {dialog?.kind === 'import' && <ImportDialog {...dialogProps} fileName={dialog.fileName} sheets={dialog.sheets} project={project} />}

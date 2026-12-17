@@ -1,4 +1,5 @@
 import { money } from './budget'
+import { EMPTY_RACI, raciLabels } from './raci'
 import { changeId, kindName, statusName } from './changes'
 import { formatDay, toDay } from './dates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
@@ -24,7 +25,7 @@ const TEXT_MAX = 80
 
 export const KIND_NAMES: Record<AuditKind, string> = {
   program: 'Program', project: 'Project', task: 'Task', ticket: 'Ticket', raid: 'RAID item',
-  stakeholder: 'Stakeholder', budget: 'Budget line', change: 'Change request',
+  stakeholder: 'Stakeholder', raciRow: 'RACI row', raciRole: 'RACI column', budget: 'Budget line', change: 'Change request',
 }
 
 const clip = (s: string) => {
@@ -156,7 +157,7 @@ const ctxOf = (project: Project): Ctx => ({
 })
 
 /** Parts of a project with their own descriptions, or not worth recording. */
-const COVERED = new Set(['id', 'name', 'key', 'description', 'workWeek', 'usHolidays', 'customHolidays', 'baseline', 'savedBaselines', 'tasks', 'tickets', 'risks', 'stakeholders', 'budget', 'changes', 'view', 'zoom', 'seq'])
+const COVERED = new Set(['id', 'name', 'key', 'description', 'workWeek', 'usHolidays', 'customHolidays', 'baseline', 'savedBaselines', 'tasks', 'tickets', 'risks', 'stakeholders', 'raci', 'budget', 'changes', 'view', 'zoom', 'seq'])
 const OTHER_NAMES: Record<string, string> = { closeout: 'Close-out', lessons: 'Lessons learned' }
 
 /** Anything else on the project that changed, such as the close-out checklist, named but not itemised. */
@@ -168,6 +169,50 @@ function otherFields(a: Project, b: Project): AuditField[] {
     const y = (b as unknown as Record<string, unknown>)[k]
     if (x !== y && JSON.stringify(x) !== JSON.stringify(y)) out.push({ field: OTHER_NAMES[k] ?? k })
   }
+  return out
+}
+
+/**
+ * The RACI matrix: rows and columns added or taken out, and each row's
+ * letters as fields named after the column, e.g. `Legal: C → A`.
+ */
+function raciChanges(a: Project, b: Project): AuditChange[] {
+  if (a.raci === b.raci) return []
+  const x = a.raci ?? EMPTY_RACI
+  const y = b.raci ?? EMPTY_RACI
+  const la = raciLabels(a)
+  const lb = raciLabels(b)
+  const out: AuditChange[] = []
+  const roleIds = new Set(y.roles.map((r) => r.id))
+  const oldRoles = new Set(x.roles.map((r) => r.id))
+  for (const r of y.roles) if (!oldRoles.has(r.id)) out.push({ kind: 'raciRole', id: r.id, name: lb.roles.get(r.id)!, op: 'added' })
+  for (const r of x.roles) if (!roleIds.has(r.id)) out.push({ kind: 'raciRole', id: r.id, name: la.roles.get(r.id)!, op: 'deleted' })
+  // Renaming a stakeholder or task is recorded against it, so only typed names count here.
+  const oldRole = new Map(x.roles.map((r) => [r.id, r]))
+  for (const r of y.roles) {
+    if (!oldRoles.has(r.id) || r.stakeholder || oldRole.get(r.id)!.stakeholder) continue
+    const from = la.roles.get(r.id)!
+    const to = lb.roles.get(r.id)!
+    if (from !== to) out.push({ kind: 'raciRole', id: r.id, name: to, op: 'edited', fields: [{ field: 'Name', from, to }] })
+  }
+  const old = new Map(x.rows.map((r) => [r.id, r]))
+  const now = new Set(y.rows.map((r) => r.id))
+  for (const row of y.rows) {
+    const was = old.get(row.id)
+    const name = lb.rows.get(row.id)!
+    if (!was) { out.push({ kind: 'raciRow', id: row.id, name, op: 'added' }); continue }
+    if (was === row) continue
+    const fields: AuditField[] = []
+    if (!row.task && !was.task && la.rows.get(row.id) !== name) fields.push({ field: 'Activity', from: la.rows.get(row.id), to: name })
+    // Letters in columns that were taken out are covered by the column's own entry.
+    for (const role of y.roles) {
+      const from = was.cells?.[role.id]
+      const to = row.cells?.[role.id]
+      if (from !== to && oldRoles.has(role.id)) fields.push({ field: lb.roles.get(role.id)!, ...(from ? { from } : {}), ...(to ? { to } : {}) })
+    }
+    if (fields.length) out.push({ kind: 'raciRow', id: row.id, name, op: 'edited', fields })
+  }
+  for (const row of x.rows) if (!now.has(row.id)) out.push({ kind: 'raciRow', id: row.id, name: la.rows.get(row.id)!, op: 'deleted' })
   return out
 }
 
@@ -183,6 +228,7 @@ function projectChanges(a: Project, b: Project): AuditChange[] {
     ...collection('ticket', a.tickets, b.tickets, ca, cb, TICKET_FIELDS, (k, c) => `${c.project.key}-${k.num} ${k.title}`.trim()),
     ...collection('raid', a.risks, b.risks, ca, cb, RAID_FIELDS, (r, c) => `${c.raidId.get(r.id) ?? kindLabel(r.kind)} ${r.name}`.trim()),
     ...collection('stakeholder', a.stakeholders ?? [], b.stakeholders ?? [], ca, cb, STAKEHOLDER_FIELDS, (s) => s.name || 'Unnamed stakeholder'),
+    ...raciChanges(a, b),
     ...collection('budget', a.budget ?? [], b.budget ?? [], ca, cb, BUDGET_FIELDS, (l) => [l.ref, l.vendor].filter(Boolean).join(' ') || 'Budget line'),
     ...collection('change', a.changes ?? [], b.changes ?? [], ca, cb, CHANGE_FIELDS, (x) => `${changeId(x)} ${x.title}`.trim()),
   ]
@@ -296,7 +342,9 @@ const quote = (s: string) => `“${s}”`
 
 /** One change as a sentence, e.g. `Task “Design”: Finish Dec 16, 2026 → Dec 18, 2026`. */
 export function describeAuditChange(c: AuditChange): string {
-  const what = `${c.kind === 'program' ? 'program' : KIND_NAMES[c.kind].toLowerCase()} ${quote(c.name)}`
+  // `RACI row` keeps its capitals; `Task` becomes `task`.
+  const kind = c.kind === 'program' ? 'program' : /^[A-Z]{2}/.test(KIND_NAMES[c.kind]) ? KIND_NAMES[c.kind] : KIND_NAMES[c.kind].toLowerCase()
+  const what = `${kind} ${quote(c.name)}`
   const where = c.project ? ` in ${c.project}` : ''
   if (c.op === 'added') return `Added ${what}${where}`
   if (c.op === 'deleted') return `Deleted ${what}${where}`

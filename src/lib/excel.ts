@@ -3,6 +3,7 @@ import { dayOfMonth, formatDay, fromDay, toDay, today, weekday } from './dates'
 import { duration, formatPredecessors, formatSuccessors, outline, projectSummary } from './plan'
 import { WORK_STATUS_NAME, workStatus } from './workStatus'
 import { ENGAGEMENT, engagement } from './stakeholders'
+import { PROBLEM_TEXT, RACI_CODES, RACI_NAMES, roleName, rowName, rowProblems } from './raci'
 import { raidDate, waitingTask } from './raidDates'
 import { kindLabel, raidIds, usesLikelihood } from './riskHistory'
 import { IMPACTS, STATUSES } from './types'
@@ -76,6 +77,11 @@ const STYLES = {
   indexPoor: { bold: true, color: '#b91c1c', underline: C.line, valign: 'top', align: 'center', numFmt: '0.00' },
   totalIndex: { bold: true, fill: C.tint, underline: C.line, align: 'center', numFmt: '0.00' },
   daysSigned: { underline: C.line, valign: 'top', align: 'center', numFmt: '+0;-0;0' },
+  // RACI.
+  headWrap: { bold: true, color: C.white, fill: C.accent, align: 'center', wrap: true, valign: 'center' },
+  letter: { underline: C.line, align: 'center', valign: 'top' },
+  letterA: { bold: true, color: C.white, fill: C.bar, underline: C.line, align: 'center', valign: 'top' },
+  letterR: { bold: true, fill: C.soft, underline: C.line, align: 'center', valign: 'top' },
 } satisfies Record<string, CellStyle>
 
 type StyleName = keyof typeof STYLES
@@ -337,6 +343,43 @@ function stakeholdersSheet(project: Project): Sheet {
 }
 
 /**
+ * The RACI matrix: activities down the side, people and roles across, a
+ * letter where they meet, and a check on each row.
+ */
+export function raciSheet(project: Project): Sheet {
+  const raci = project.raci ?? { rows: [], roles: [] }
+  const num = new Map(outline(project.tasks).map((r) => [r.task.id, r.num]))
+  const heads = raci.roles.map((r) => {
+    const { name, sub } = roleName(r, project.stakeholders)
+    return sub ? `${name}\n${sub}` : name
+  })
+  const head = ['ID', 'Activity', ...heads, 'Check']
+  const style = { A: 'letterA', R: 'letterR', C: 'letter', I: 'letter' } as const
+  return {
+    name: 'RACI',
+    cols: [6, 40, ...raci.roles.map(() => 14), 28],
+    freeze: { rows: 1, cols: 2 },
+    rows: [
+      head.map((h, i) => cell(h, i === 1 ? 'head' : 'headWrap')),
+      ...raci.rows.map((r) => {
+        const problems = rowProblems(r, raci.roles)
+        return [
+          cell(r.task ? num.get(r.task) : undefined, 'riskNum'),
+          cell(rowName(r, project.tasks), 'riskText'),
+          ...raci.roles.map((role) => {
+            const code = r.cells?.[role.id]
+            return cell(code, code ? style[code] : 'letter')
+          }),
+          cell(problems.map((x) => PROBLEM_TEXT[x]).join(', ') || 'OK', problems.length ? 'flagNear' : 'riskNum'),
+        ]
+      }),
+      [],
+      ...RACI_CODES.map((c) => [null, cell(`${c}  ${RACI_NAMES[c].name}: ${RACI_NAMES[c].hint}`, 'legend')]),
+    ],
+  }
+}
+
+/**
  * The budget: one row per IO/PO line with its amounts, then a total row.
  * Linked tasks are listed as `ID Name`, which the import reads back.
  */
@@ -482,6 +525,7 @@ export function planWorkbook(project: Project, todayDay = today(), program?: App
       ...(project.risks.length ? [risksSheet(project)] : []),
       ...(project.tickets.length ? [ticketsSheet(project)] : []),
       ...(project.stakeholders?.length ? [stakeholdersSheet(project)] : []),
+      ...(project.raci?.rows.length ? [raciSheet(project)] : []),
       ...(project.budget?.length ? [budgetSheet(project)] : []),
       ...[earnedValueSheet(project, todayDay)].filter((x): x is Sheet => !!x),
       ...(project.changes?.length ? [changesSheet(project)] : []),

@@ -7,6 +7,7 @@ import { childrenOf } from './plan'
 import { byDate, isDueSoon, reportDate } from './raidDates'
 import { kindLabel, orderRisks, usesLikelihood } from './riskHistory'
 import { flagText, isFlagged, isNoted, linesForTasks, money, refLabel, shareText, totals } from './budget'
+import { lettersText, PROBLEM_TEXT, rowName, rowProblems, rowsInScope } from './raci'
 import { STATUSES } from './types'
 import { changeId, changeTotals, daysWaiting, impactText, orderChanges } from './changes'
 import { costVerdict, earnedValue, hasEarnedValue, indexText, scheduleVerdict } from './earnedValue'
@@ -44,6 +45,8 @@ export interface ReportOptions {
   raid?: Partial<Record<RiskKind, boolean>>
   /** Who owns or is affected by the work in scope, from the stakeholder register. */
   stakeholders?: boolean
+  /** Who is responsible, accountable, consulted and informed, from the RACI matrix. */
+  raci?: boolean
   /** Budget totals and the IO/PO lines that are over or close. */
   budget?: boolean
   /** CPI, SPI and the cost forecast for the whole project. */
@@ -309,6 +312,16 @@ export function statusReport(project: Project, opts: ReportOptions): string {
       return [`${st.name.trim() || 'Unnamed'}${st.role.trim() ? ` (${st.role.trim()})` : ''}: ${parts.join('; ')}`]
     })
     section('Stakeholders', items)
+  }
+
+  if (opts.raci && project.raci?.rows.length) {
+    // For a parent task, the rows for it and its subtasks; typed activities belong to the whole project.
+    const raci = project.raci
+    const rows = rowsInScope(raci, parent ? new Set(tasks.map((t) => t.id)) : null)
+    section('RACI', rows.map((r) => {
+      const problems = rowProblems(r, raci.roles)
+      return `${rowName(r, project.tasks)}: ${lettersText(r, raci, project.stakeholders, '; ')}${problems.length ? ` [${problems.map((p) => PROBLEM_TEXT[p]).join(', ')}]` : ''}`
+    }))
   }
 
   if (opts.budget && project.budget?.length) {

@@ -7,10 +7,11 @@ import { takeBaseline } from '../lib/baseline'
 import { childrenOf, duration, placeAt, schedule, shiftTree, withoutPin } from '../lib/plan'
 import { linkProgram } from '../lib/program'
 import { keepLinks } from '../lib/stakeholders'
+import { detachGone, hasRaci } from '../lib/raci'
 import { keepBudgetLinks } from '../lib/budget'
 import { decideChange, editChange, keepChangeLinks, raiseChange } from '../lib/changes'
 import type { Decision } from '../lib/changes'
-import type { AppState, Baseline, ProjectTemplate, BudgetLine, ChangeRequest, Closeout, Lesson, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
+import type { AppState, Raci, Baseline, ProjectTemplate, BudgetLine, ChangeRequest, Closeout, Lesson, CrossLink, Dependency, Project, ProgramView, Risk, Stakeholder, Status, Task, Ticket, View, Zoom } from '../lib/types'
 
 export type Action =
   | { type: 'selectProject'; id: string }
@@ -57,6 +58,8 @@ export type Action =
   /** Adds a stakeholder, or replaces the one with the same id. */
   | { type: 'saveStakeholder'; stakeholder: Stakeholder }
   | { type: 'deleteStakeholder'; id: string }
+  /** Replaces the RACI matrix; an empty one is removed. See `lib/raci` for the edits. */
+  | { type: 'setRaci'; raci: Raci }
   /** Adds a budget line, or replaces the one with the same id. */
   | { type: 'saveBudgetLine'; line: BudgetLine }
   | { type: 'deleteBudgetLine'; id: string }
@@ -187,7 +190,7 @@ function swap(tasks: Task[], a: Task, b: Task): Task[] {
 }
 
 /** Changes that can't move any dates, so the program needn't be re-scheduled. */
-const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveCloseout', 'saveLesson', 'deleteLesson', 'saveTemplate', 'deleteTemplate'])
+const VIEW_ONLY = new Set<Action['type']>(['selectProject', 'openProgram', 'renameProgram', 'setView', 'setZoom', 'toggleCollapse', 'saveCloseout', 'saveLesson', 'deleteLesson', 'saveTemplate', 'deleteTemplate', 'setRaci'])
 
 /**
  * Applies one change, then re-schedules across projects: a task waiting on a
@@ -407,6 +410,8 @@ function apply(state: AppState, action: Action): AppState {
           tickets: p.tickets.map((t) => (gone.has(t.taskId) ? { ...t, taskId: '' } : t)),
           ...(p.stakeholders ? { stakeholders: p.stakeholders.map((s) => keepLinks(s, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
           ...(p.budget ? { budget: p.budget.map((l) => keepBudgetLinks(l, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))))) } : {}),
+          // RACI rows for deleted tasks stay, as typed activities, so their letters aren't lost.
+          ...(p.raci ? { raci: detachGone(p.raci, p.tasks.filter((t) => !gone.has(t.id)), p.stakeholders ?? [], { tasks: p.tasks }) } : {}),
           ...(p.changes ? { changes: p.changes.map((c) => keepChangeLinks(c, new Set(p.tasks.map((t) => t.id).filter((id) => !gone.has(id))), new Set((p.budget ?? []).map((l) => l.id)))) } : {}),
         }
       })
@@ -422,7 +427,16 @@ function apply(state: AppState, action: Action): AppState {
     case 'deleteStakeholder':
       return withCurrent(state, (p) => {
         if (!p.stakeholders?.some((s) => s.id === action.id)) return p
-        return { ...p, stakeholders: p.stakeholders.filter((s) => s.id !== action.id) }
+        const stakeholders = p.stakeholders.filter((s) => s.id !== action.id)
+        // Their RACI column stays, under their name, so the letters aren't lost.
+        return { ...p, stakeholders, ...(p.raci ? { raci: detachGone(p.raci, p.tasks, stakeholders, { stakeholders: p.stakeholders }) } : {}) }
+      })
+
+    case 'setRaci':
+      return withCurrent(state, (p) => {
+        if (!p.raci && !hasRaci(action.raci)) return p
+        const { raci: _old, ...rest } = p
+        return hasRaci(action.raci) ? { ...p, raci: action.raci } : rest
       })
 
     case 'saveBudgetLine':

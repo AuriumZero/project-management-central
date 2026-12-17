@@ -10,6 +10,7 @@ import { fromDay, toDay, today } from './dates'
 import { duration, outline, projectSummary } from './plan'
 import { feederOf } from './program'
 import { WORK_STATUS_NAME, workStatus } from './workStatus'
+import { PROBLEM_TEXT, roleName, rowName, rowProblems } from './raci'
 import type { AppState, Dependency, Project, Task } from './types'
 import { buildXlsx, excelDate } from './xlsx'
 import type { Cell, CellStyle, Sheet } from './xlsx'
@@ -137,6 +138,7 @@ function howToSheet(project: Project): Sheet {
     [cell('3. Open the sheet\'s Gantt view, then Project settings (or Sheet settings > Dependencies). Turn on Dependencies and map Start Date, End Date, Duration, Predecessors and % Complete to the columns of the same name.', 'note')],
     [cell(`4. Set Working days to ${project.workWeek === 'all' ? 'every day of the week' : 'Monday to Friday'}${off.length ? ' and add the non-working days listed below' : ''}, so Smartsheet keeps the same dates.`, 'note')],
     [cell('5. Optionally change Assigned To to a Contact List column so people get notifications, and Status to a Dropdown column.', 'note')],
+    ...(project.raci?.rows.length ? [[cell('6. The RACI matrix is on the "RACI" tab. Smartsheet imports one tab per file, so to bring it in as its own sheet: in Excel, right-click the RACI tab, choose Move or Copy, pick (new book), save that file and import it the same way.', 'note')]] : []),
     [],
     [cell('What doesn\'t carry over', 'bold')],
     [cell('Smartsheet numbers rows from 1, and the project row is row 1, so a task\'s Smartsheet row is one more than its ID in the app. The predecessors in this file already use the Smartsheet numbers.', 'note')],
@@ -149,10 +151,35 @@ function howToSheet(project: Project): Sheet {
   return { name: 'How to import', cols: [100, 30], rows: lines }
 }
 
+/**
+ * The RACI matrix as a plain table Smartsheet can import: Activity first (the
+ * primary column), one column per person or role, then Check.
+ */
+function raciTab(project: Project): Sheet {
+  const raci = project.raci!
+  const heads = raci.roles.map((r) => {
+    const { name, sub } = roleName(r, project.stakeholders)
+    return sub ? `${name} (${sub})` : name
+  })
+  return {
+    name: 'RACI',
+    cols: [44, ...raci.roles.map(() => 16), 24],
+    freeze: { rows: 1, cols: 0 },
+    rows: [
+      ['Activity', ...heads, 'Check'].map((h) => cell(h, 'head')),
+      ...raci.rows.map((r) => [
+        cell(rowName(r, project.tasks)),
+        ...raci.roles.map((role) => cell(r.cells?.[role.id])),
+        cell(rowProblems(r, raci.roles).map((x) => PROBLEM_TEXT[x]).join(', ') || 'OK'),
+      ]),
+    ],
+  }
+}
+
 /** The plan as an Excel workbook that Smartsheet imports as a project sheet with hierarchy and dependencies. */
 export function smartsheetWorkbook(project: Project, program?: AppState): Uint8Array {
   return buildXlsx({
-    sheets: [planSheet(project, program), howToSheet(project)],
+    sheets: [planSheet(project, program), howToSheet(project), ...(project.raci?.rows.length ? [raciTab(project)] : [])],
     styles: NAMES.map((n) => STYLES[n]),
   })
 }

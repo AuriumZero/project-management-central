@@ -944,3 +944,56 @@ tr.clickable:hover .row-edit { border-color: var(--line); background: var(--surf
 /* A label that would run past the edge of the chart sits on the bar's left instead. */
 .bar .lbl.left { left: auto; right: calc(100% + 8px); background: var(--surface); padding: 0 4px; border-radius: 3px; z-index: 1 }
 .budget-verdict .attention { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px }
+
+/* RACI matrix */
+.raci { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.raci-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px }
+.raci-key { display: inline-flex; flex-wrap: wrap; gap: 4px 12px }
+.raci-key > span { display: inline-flex; align-items: center; gap: 5px; cursor: help }
+.raci-letter { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; font: 600 12px var(--f-mono); border: 1px solid var(--line); background: var(--surface) }
+.raci-letter.A, .raci-cell.A { background: var(--bar); border-color: var(--bar); color: #fff }
+.raci-letter.R, .raci-cell.R { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--fg) }
+.raci-letter.C, .raci-cell.C { color: var(--p-medium); border-color: color-mix(in srgb, var(--p-medium) 35%, transparent) }
+.raci-letter.I, .raci-cell.I { color: var(--muted) }
+.raci-status { font-weight: 600 }
+.raci-status.warn { color: var(--p-high) }
+.raci-status.ok { color: var(--accent) }
+.raci-wrap { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow-x: auto }
+.raci-table { width: max-content; min-width: 100% }
+.raci-table th.raci-act { width: 250px; min-width: 200px; position: sticky; left: 0; z-index: 1; background: var(--surface) }
+.raci-table thead th.raci-act { background: var(--sunk) }
+.raci-table tbody th.raci-act { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 500; color: var(--fg); padding: 5px 8px; vertical-align: middle; border-bottom: 1px solid var(--line) }
+.raci-table tbody th.raci-act.sub { padding-left: 26px; font-weight: 400 }
+.raci-table tbody th.raci-act .cell { width: 100%; font-weight: 500 }
+.raci-task { display: inline-flex; gap: 6px; align-items: baseline }
+.raci-num { color: var(--muted); font-size: 11px; min-width: 18px }
+.raci-table th.raci-role { width: 96px; min-width: 96px; max-width: 120px; text-align: center; text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--fg); vertical-align: bottom; padding: 8px 4px }
+.raci-role-head { display: flex; align-items: center; justify-content: center; gap: 2px }
+.raci-role-name { font-weight: 600; overflow-wrap: anywhere; line-height: 1.25 }
+.link-btn.raci-role-name { display: inline; cursor: text }
+.link-btn.raci-role-name:hover { text-decoration: underline dotted }
+.raci-role-head .cell.raci-role-name { text-align: center; padding: 2px 4px; font-size: 12.5px; width: 88px }
+.raci-role-sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.25 }
+.raci-role-sub.add { color: var(--accent); margin: 2px auto 0 }
+.raci-x { all: unset; cursor: pointer; color: var(--muted); font-size: 14px; line-height: 1; padding: 0 3px; border-radius: 3px; opacity: 0 }
+.raci-role:hover .raci-x, .raci-x:focus-visible { opacity: 1 }
+.raci-x:hover { color: var(--crit); background: var(--sunk) }
+.raci-x:focus-visible { outline: 2px solid var(--accent) }
+.raci-table td.raci-cell-td { text-align: center; vertical-align: middle; padding: 4px }
+.raci-cell { width: 34px; height: 28px; border-radius: 5px; border: 1px dashed var(--line); background: transparent; font: 600 13px var(--f-mono); cursor: pointer; color: var(--fg) }
+.raci-cell.R, .raci-cell.A, .raci-cell.C, .raci-cell.I { border-style: solid }
+.raci-cell.C, .raci-cell.I { background: var(--surface) }
+.raci-cell:hover { border-color: var(--accent) }
+.raci-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.raci-table th.raci-check, .raci-table td.raci-check { width: 128px; vertical-align: middle }
+.raci-flag { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--p-high); background: color-mix(in srgb, var(--p-high) 12%, transparent); border-radius: 10px; padding: 1px 8px; margin: 1px 4px 1px 0; white-space: nowrap }
+.raci-ok { color: var(--accent); font-weight: 600 }
+.raci-tools { display: inline-flex; gap: 0 }
+.raci-tools .btn { padding: 2px 7px }
+.raci-table tr:not(:hover):not(:focus-within) .raci-tools { opacity: .25 }
+.raci-table tfoot td, .raci-table tfoot th { border-bottom: 0; background: var(--sunk); font-size: 11.5px }
+.raci-table tfoot th.raci-act { background: var(--sunk); font-weight: 400; text-transform: none; letter-spacing: 0 }
+.raci-count { text-align: center; color: var(--muted) }
+.raci-table tr.flash > *, .raci-table th.flash { animation: raci-flash 1.6s ease-out }
+@keyframes raci-flash { from { background: var(--accent-soft) } }
+.raci-pick-all { color: var(--accent) }

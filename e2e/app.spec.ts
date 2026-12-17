@@ -113,3 +113,26 @@ test('shows a plan row\'s tools on hover and flips labels that would run off the
   await expect(page.getByRole('columnheader', { name: 'Finish' })).toBeInViewport()
   await expect(page.locator('.bar .lbl.left').first()).toBeAttached()
 })
+
+test('fills in a RACI row by clicking and typing, and flags it until it has an A and an R', async ({ page }) => {
+  await page.goto('./')
+  await page.getByRole('tab', { name: 'RACI' }).click()
+  await page.getByRole('button', { name: 'Add rows' }).click()
+  await page.getByLabel('Other activities, one per line').fill('Approve budget')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add rows' }).click()
+  await page.getByRole('button', { name: '+ Person or role' }).click()
+  await page.getByLabel('Names or roles, one per line').fill('Finance\nLegal')
+  await page.getByRole('button', { name: 'Add columns' }).click()
+
+  const row = page.getByRole('row', { name: /Approve budget/ })
+  await expect(row).toContainText('No A')
+  await page.getByRole('button', { name: 'Approve budget, Finance: blank' }).click()
+  await page.getByRole('button', { name: 'Approve budget, Finance: Responsible' }).click()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('r')
+  await expect(page.getByText('Every row has one A and at least one R.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve budget, Legal: Responsible' })).toBeFocused()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Approve budget, Finance: Accountable' })).toBeVisible()
+})
