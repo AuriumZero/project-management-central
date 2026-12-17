@@ -730,61 +730,72 @@ export function ProgramReportDialog({ state, onClose, toast }: { state: AppState
       onClose={onClose}
       onSubmit={() => void copy()}
       footer={<>
-        <span className="note">Edit the text below before copying if you like. Changing an option rebuilds it.</span>
+        <span className="note">Edit the text before copying if you like. Changing an option rebuilds it.</span>
         <div className="r">
           <button type="button" className="btn" onClick={onClose}>Close</button>
-          <button className="btn primary">Copy report</button>
         </div>
       </>}
     >
-      <div className="fgrid report-opts">
-        <Field label="As of">
-          <input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-        </Field>
-        <Field label="Overall status">
-          <select className="input" value={health} onChange={(e) => setHealth(e.target.value as Health)}>
-            {HEALTHS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </Field>
-        <fieldset className="field">
-          <legend>Include</legend>
-          <label className="report-check" title="Adds each project's own status report, with its open tickets, after the program summary">
-            <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} /> Each project's full report
-          </label>
-          <label className="report-check" title={hasBudget ? 'Budget by project, and IO/PO numbers that are over or close' : 'No project has budget lines yet'}>
-            <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
-          </label>
-          <label className="report-check" title={hasBudget ? 'CPI, SPI and the forecast, for the program and each project' : 'No project has budget lines yet'}>
-            <input type="checkbox" checked={withEv && hasBudget} disabled={!hasBudget} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
-          </label>
-          <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No project has change requests yet'}>
-            <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
-          </label>
-        </fieldset>
-        <fieldset className="field">
-          <legend>From every RAID log</legend>
-          {RISK_KINDS.map(([kind]) => {
-            const n = openOf(kind)
-            return (
-              <label key={kind} className="report-check">
-                <input type="checkbox" checked={raidShown[kind]} disabled={!n} onChange={(e) => setRaid((r) => ({ ...r, [kind]: e.target.checked }))} /> {PLURAL[kind]}
+      <div className="report-layout">
+        <div className="report-opts">
+          <div className="report-pair">
+            <Field label="As of">
+              <input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            </Field>
+            <Field label="Overall status">
+              <select className="input" value={health} onChange={(e) => setHealth(e.target.value as Health)}>
+                {HEALTHS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Summary (optional): highlights, decisions or asks">
+            <textarea className="input" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="e.g. Platform API sign-off slipped a week; mobile build now starts on the 15th." />
+          </Field>
+          <div className="report-pair">
+            <fieldset className="field">
+              <legend>Include</legend>
+              <label className="report-check" title="Adds each project's own status report, with its open tickets, after the program summary">
+                <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} /> Each project's full report
               </label>
-            )
-          })}
-        </fieldset>
-        <Field label="Summary (optional): highlights, decisions or asks" full>
-          <textarea className="input" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="e.g. Platform API sign-off slipped a week; mobile build now starts on the 15th." />
-        </Field>
+              <label className="report-check" title={hasBudget ? 'Budget by project, and IO/PO numbers that are over or close' : 'No project has budget lines yet'}>
+                <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
+              </label>
+              <label className="report-check" title={hasBudget ? 'CPI, SPI and the forecast, for the program and each project' : 'No project has budget lines yet'}>
+                <input type="checkbox" checked={withEv && hasBudget} disabled={!hasBudget} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
+              </label>
+              <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No project has change requests yet'}>
+                <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
+              </label>
+            </fieldset>
+            <fieldset className="field">
+              <legend>From every RAID log</legend>
+              {RISK_KINDS.map(([kind]) => {
+                const n = openOf(kind)
+                return (
+                  <label key={kind} className="report-check">
+                    <input type="checkbox" checked={raidShown[kind]} disabled={!n} onChange={(e) => setRaid((r) => ({ ...r, [kind]: e.target.checked }))} /> {PLURAL[kind]}
+                  </label>
+                )
+              })}
+            </fieldset>
+          </div>
+          {late > 0 && <p className="note">{plural(late, 'milestone')} another project waits on {late === 1 ? 'is' : 'are'} late as of this date.</p>}
+        </div>
+        <div className="report-preview">
+          <div className="report-preview-head">
+            <span className="field-label">Report</span>
+            <button className="btn primary">Copy report</button>
+          </div>
+          <textarea
+            ref={output}
+            className="input report-text mono"
+            aria-label="Report text"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
       </div>
-      {late > 0 && <p className="note">{plural(late, 'milestone')} another project waits on {late === 1 ? 'is' : 'are'} late as of this date.</p>}
-      <textarea
-        ref={output}
-        className="input report-text mono"
-        aria-label="Report text"
-        spellCheck={false}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
     </Modal>
   )
 }

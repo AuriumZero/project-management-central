@@ -777,15 +777,17 @@ describe('App', () => {
 })
 
 describe('Status report', () => {
-  it('writes a report for the current parent task and copies it', async () => {
+  it('writes a report for the whole project or one parent task, and copies it', async () => {
     const user = renderApp()
     await user.click(screen.getByRole('button', { name: 'Status report' }))
     const dialog = screen.getByRole('dialog', { name: 'Status report' })
-    expect(within(dialog).getByLabelText('Report on')).toHaveDisplayValue('Design')
+    expect(within(dialog).getByLabelText('Report on')).toHaveDisplayValue('Whole project')
     const text = within(dialog).getByLabelText('Report text') as HTMLTextAreaElement
+    expect(text.value).toMatch(/^Website relaunch \(example\)\n/)
+
+    await user.selectOptions(within(dialog).getByLabelText('Report on'), 'Design')
     expect(text.value).toMatch(/^Website relaunch \(example\): Design\n/)
     expect(text.value).toContain('CHANGES FROM BASELINE')
-
     await user.type(within(dialog).getByLabelText(/^Summary/), 'Sign-off next week')
     expect(text.value).toContain('SUMMARY\nSign-off next week')
     await user.selectOptions(within(dialog).getByLabelText('Report on'), 'Whole project')

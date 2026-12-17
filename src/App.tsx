@@ -42,11 +42,12 @@ import { useWhatIf } from './state/useWhatIf'
 import { WhatIfPanel } from './components/WhatIf'
 import { ExportMenu } from './components/ExportMenu'
 import { PlanOptions } from './components/PlanOptions'
+import { NewProjectMenu } from './components/NewProjectMenu'
 import { useDataFile } from './state/useDataFile'
 import { currentProject } from './state/reducer'
 
 type Dialog =
-  | { kind: 'project'; isNew: boolean }
+  | { kind: 'project'; isNew: boolean; template?: boolean }
   | { kind: 'task'; task?: Task }
   | { kind: 'ticket'; ticket?: Ticket; status?: Status }
   | { kind: 'stakeholder'; stakeholder?: Stakeholder }
@@ -383,9 +384,18 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
     <div className={`app${presenting ? ' presenting' : ''}`}>
       <aside className="rail">
         <div className="brand">Project Management Central<small>Plans · Gantt · Tickets</small></div>
+        <div className="seg theme-switch" role="group" aria-label="Theme">
+          {THEMES.map(([t, label]) => (
+            <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)} title={t === 'system' ? 'Follow your system setting' : `${label} theme (D switches)`}>{label}</button>
+          ))}
+        </div>
         <button className="btn search-open" onClick={() => setDialog({ kind: 'search' })} title="Find tasks, tickets, RAID items, stakeholders and change requests (/ or Ctrl+K)" aria-keyshortcuts="/ Control+K">
           <span>Search</span><kbd aria-hidden="true">/</kbd>
         </button>
+        {/* Where your work is saved, near the top: losing it is the biggest risk with browser storage. */}
+        {demo
+          ? <DemoPanel onLeave={leaveDemo} />
+          : <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />}
         <div>
           <div className="label" id="projects-label">Projects</div>
           <nav className="plist" aria-labelledby="projects-label">
@@ -410,8 +420,11 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
             {state.projects.length === 0 && <div className="note">No projects yet.</div>}
           </nav>
         </div>
-        <button className="btn" onClick={() => setDialog({ kind: 'project', isNew: true })}>+ New project</button>
-        {importButton}
+        <NewProjectMenu
+          onNew={() => setDialog({ kind: 'project', isNew: true })}
+          onTemplate={() => setDialog({ kind: 'project', isNew: true, template: true })}
+          onImport={() => importInput.current?.click()}
+        />
         {!demo && (
           <a
             className="btn demo-link"
@@ -420,17 +433,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
           >Explore the demo</a>
         )}
         <div className="rail-foot">
-          <div className="rail-prefs">
-            <div className="seg" role="group" aria-label="Theme">
-              {THEMES.map(([t, label]) => (
-                <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)} title={t === 'system' ? 'Follow your system setting' : `${label} theme (D switches)`}>{label}</button>
-              ))}
-            </div>
-            <button className="btn ghost small" onClick={() => setDialog({ kind: 'shortcuts' })} title="Keyboard shortcuts (?)" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
-          </div>
-          {demo
-            ? <DemoPanel onLeave={leaveDemo} />
-            : <DataFilePanel file={dataFile} onOpen={() => fileInput.current?.click()} />}
+          <button className="btn ghost small" onClick={() => setDialog({ kind: 'shortcuts' })} title="Keyboard shortcuts (?)" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
           {!isOfflineCopy && !demo && (
             <a
               className="btn ghost small"
@@ -728,7 +731,7 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
         )}
       </main>
 
-      {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} templates={state.templates} />}
+      {dialog?.kind === 'project' && <ProjectDialog {...dialogProps} project={dialog.isNew ? undefined : project} templates={state.templates} fromTemplate={dialog.template} />}
       {dialog?.kind === 'task' && project && <TaskDialog {...dialogProps} dispatch={whatIf.dispatch} project={currentProject(whatIf.preview) ?? project} task={dialog.task} program={whatIf.preview} />}
       {dialog?.kind === 'program' && <ProgramDialog state={state} dispatch={dispatch} onClose={closeDialog} />}
       {dialog?.kind === 'programReport' && <ProgramReportDialog state={state} onClose={closeDialog} toast={toast} />}

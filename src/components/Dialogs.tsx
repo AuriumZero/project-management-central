@@ -30,15 +30,20 @@ interface DialogBase {
   toast: (message: string) => void
 }
 
-export function ProjectDialog({ project, dispatch, onClose, toast, templates: own = [] }: DialogBase & { project?: Project; templates?: ProjectTemplate[] }) {
+export function ProjectDialog({ project, dispatch, onClose, toast, templates: own = [], fromTemplate = false }: DialogBase & {
+  project?: Project
+  templates?: ProjectTemplate[]
+  /** Opened from "From a template…": starts with the first template picked. */
+  fromTemplate?: boolean
+}) {
   const [name, setName] = useState(project?.name ?? '')
   const [key, setKey] = useState(project?.key ?? '')
   const [description, setDescription] = useState(project?.description ?? '')
-  const [from, setFrom] = useState('')
+  const templates = allTemplates(own)
+  const [from, setFrom] = useState(fromTemplate ? templates[0]?.id ?? '' : '')
   const [start, setStart] = useState(fromDay(today()))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const templates = allTemplates(own)
 
   if (saving && project) return <SaveTemplateDialog project={project} templates={own} dispatch={dispatch} toast={toast} onClose={onClose} />
 

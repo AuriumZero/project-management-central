@@ -10,6 +10,7 @@ import { CHANGE_KINDS, CHANGE_STATUSES } from '../lib/types'
 import type { ChangeRequest, ChangeStatus, Project } from '../lib/types'
 import type { Action } from '../state/reducer'
 import { DeleteButton, Field, FormError, Modal } from './Modal'
+import { openOnRowClick } from './rowClick'
 
 const longDay = (d: string) => formatDay(toDay(d), { month: 'short', day: 'numeric', year: 'numeric' })
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -116,7 +117,7 @@ export function ChangeLog({ project, onEdit, asOf = today() }: LogProps) {
               const line = c.line ? lineOf.get(c.line) : undefined
               const waiting = daysWaiting(c, asOf)
               return (
-                <tr key={c.id} data-id={c.id} className={`cr-row ${c.status}`}>
+                <tr key={c.id} data-id={c.id} className={`cr-row clickable ${c.status}`} onClick={openOnRowClick(() => onEdit(c))}>
                   <td className="cr-id mono">{changeId(c)}</td>
                   <td className="cr-what">
                     <button className="sh-name" onClick={() => onEdit(c)}>{c.title.trim() || 'Untitled change'}</button>
@@ -149,7 +150,7 @@ export function ChangeLog({ project, onEdit, asOf = today() }: LogProps) {
                     )}
                   </td>
                   <td className="r-actions">
-                    <button className="row-btn" onClick={() => onEdit(c)} aria-label={`Open ${changeId(c)}`} title={c.status === 'proposed' ? 'Edit or decide' : 'Open'}>✎</button>
+                    <button className="btn ghost small row-edit" onClick={() => onEdit(c)} aria-label={`${c.status === 'proposed' ? 'Decide' : 'Edit'} ${changeId(c)}`} title={c.status === 'proposed' ? 'Approve, reject or edit this change' : 'Edit this change'}>{c.status === 'proposed' ? 'Decide' : 'Edit'}</button>
                   </td>
                 </tr>
               )

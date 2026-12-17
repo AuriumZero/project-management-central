@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fromDay, isValidDate, toDay, today } from '../lib/dates'
-import { currentScope, HEALTHS, reportScopes, statusReport } from '../lib/statusReport'
+import { HEALTHS, reportScopes, statusReport } from '../lib/statusReport'
 import type { Health } from '../lib/statusReport'
 import { earnedValue, hasEarnedValue } from '../lib/earnedValue'
 import { RISK_KINDS } from '../lib/types'
@@ -38,7 +38,8 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const [asOf, setAsOf] = useState(() => fromDay(today()))
   const asOfDay = isValidDate(asOf) ? toDay(asOf) : today()
   const scopes = reportScopes(project)
-  const [scope, setScope] = useState(() => currentScope(project, asOfDay))
+  // The whole project by default: the usual weekly update. Pick a parent task to report on one part.
+  const [scope, setScope] = useState('')
   const [health, setHealth] = useState<Health>('auto')
   const [summary, setSummary] = useState(() => loadSummary(project.id))
   const [tickets, setTickets] = useState(true)
@@ -83,68 +84,79 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
       onClose={onClose}
       onSubmit={() => void copy()}
       footer={<>
-        <span className="note">Edit the text below before copying if you like. Changing an option rebuilds it.</span>
+        <span className="note">Edit the text before copying if you like. Changing an option rebuilds it.</span>
         <div className="r">
           <button type="button" className="btn" onClick={onClose}>Close</button>
-          <button className="btn primary">Copy report</button>
         </div>
       </>}
     >
-      <div className="fgrid report-opts">
-        <Field label="Report on">
-          <select className="input" value={scopeId} onChange={(e) => setScope(e.target.value)}>
-            <option value="">Whole project</option>
-            {scopes.map((t) => <option key={t.id} value={t.id}>{t.name.trim() || 'Untitled task'}</option>)}
-          </select>
-        </Field>
-        <Field label="As of">
-          <input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-        </Field>
-        <Field label="Overall status">
-          <select className="input" value={health} onChange={(e) => setHealth(e.target.value as Health)}>
-            {HEALTHS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </Field>
-        <fieldset className="field">
-          <legend>Include</legend>
-          <label className="report-check"><input type="checkbox" checked={tickets} onChange={(e) => setTickets(e.target.checked)} /> Open tickets</label>
-          <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
-            <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
-          </label>
-          <label className="report-check" title={hasBudget ? 'Budget totals, and IO/PO lines that are over or close' : 'No budget lines on the Budget tab'}>
-            <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
-          </label>
-          <label className="report-check" title={hasEv ? 'CPI, SPI and the cost forecast, for the whole project' : 'Needs approved budget lines and a plan'}>
-            <input type="checkbox" checked={withEv && hasEv} disabled={!hasEv || !!scopeId} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
-          </label>
-          <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No change requests logged'}>
-            <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
-          </label>
-        </fieldset>
-        <fieldset className="field">
-          <legend>From the RAID log</legend>
-          {RISK_KINDS.map(([kind]) => {
-            const n = openOf(kind)
-            return (
-              <label key={kind} className="report-check" title={n ? `Open ${PLURAL[kind].toLowerCase()} from the RAID log` : `No open ${PLURAL[kind].toLowerCase()} in the RAID log`}>
-                <input type="checkbox" checked={raidShown[kind]} disabled={!n} onChange={(e) => setRaid((r) => ({ ...r, [kind]: e.target.checked }))} /> {PLURAL[kind]}
+      <div className="report-layout">
+        <div className="report-opts">
+          <Field label="Report on">
+            <select className="input" value={scopeId} onChange={(e) => setScope(e.target.value)}>
+              <option value="">Whole project</option>
+              {scopes.map((t) => <option key={t.id} value={t.id}>{t.name.trim() || 'Untitled task'}</option>)}
+            </select>
+          </Field>
+          <div className="report-pair">
+            <Field label="As of">
+              <input className="input" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+            </Field>
+            <Field label="Overall status">
+              <select className="input" value={health} onChange={(e) => setHealth(e.target.value as Health)}>
+                {HEALTHS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Summary (optional): highlights, decisions or asks">
+            <textarea className="input" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="e.g. Design sign-off moved to next week while legal reviews the copy." />
+          </Field>
+          <div className="report-pair">
+            <fieldset className="field">
+              <legend>Include</legend>
+              <label className="report-check"><input type="checkbox" checked={tickets} onChange={(e) => setTickets(e.target.checked)} /> Open tickets</label>
+              <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
+                <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
               </label>
-            )
-          })}
-        </fieldset>
-        <Field label="Summary (optional): highlights, decisions or asks" full>
-          <textarea className="input" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="e.g. Design sign-off moved to next week while legal reviews the copy." />
-        </Field>
+              <label className="report-check" title={hasBudget ? 'Budget totals, and IO/PO lines that are over or close' : 'No budget lines on the Budget tab'}>
+                <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget
+              </label>
+              <label className="report-check" title={hasEv ? 'CPI, SPI and the cost forecast, for the whole project' : 'Needs approved budget lines and a plan'}>
+                <input type="checkbox" checked={withEv && hasEv} disabled={!hasEv || !!scopeId} onChange={(e) => setWithEv(e.target.checked)} /> Earned value
+              </label>
+              <label className="report-check" title={hasChanges ? 'Change requests waiting for a decision, and those decided in the last 30 days' : 'No change requests logged'}>
+                <input type="checkbox" checked={withChanges && hasChanges} disabled={!hasChanges} onChange={(e) => setWithChanges(e.target.checked)} /> Change requests
+              </label>
+            </fieldset>
+            <fieldset className="field">
+              <legend>From the RAID log</legend>
+              {RISK_KINDS.map(([kind]) => {
+                const n = openOf(kind)
+                return (
+                  <label key={kind} className="report-check" title={n ? `Open ${PLURAL[kind].toLowerCase()} from the RAID log` : `No open ${PLURAL[kind].toLowerCase()} in the RAID log`}>
+                    <input type="checkbox" checked={raidShown[kind]} disabled={!n} onChange={(e) => setRaid((r) => ({ ...r, [kind]: e.target.checked }))} /> {PLURAL[kind]}
+                  </label>
+                )
+              })}
+            </fieldset>
+          </div>
+          {!project.baseline && <p className="note">Save a baseline (Plan &amp; Gantt, Baseline) to show how dates have changed since the plan was agreed.</p>}
+        </div>
+        <div className="report-preview">
+          <div className="report-preview-head">
+            <span className="field-label">Report</span>
+            <button className="btn primary">Copy report</button>
+          </div>
+          <textarea
+            ref={output}
+            className="input report-text mono"
+            aria-label="Report text"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
       </div>
-      {!project.baseline && <p className="note">Save a baseline (Plan &amp; Gantt, Baseline) to show how dates have changed since the plan was agreed.</p>}
-      <textarea
-        ref={output}
-        className="input report-text mono"
-        aria-label="Report text"
-        spellCheck={false}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-      />
     </Modal>
   )
 }
