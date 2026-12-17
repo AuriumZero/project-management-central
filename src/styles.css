@@ -928,3 +928,19 @@ tr.clickable:hover .row-edit { border-color: var(--line); background: var(--surf
 .report-preview-head .field-label { font-size: 12px; font-weight: 600; color: var(--muted) }
 .report-text { width: 100%; flex: 1; min-height: 340px; height: 62vh; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; resize: vertical }
 @media (max-width: 860px) { .report-layout { grid-template-columns: 1fr } .report-text { height: 48vh } }
+
+/* Gantt polish: with a mouse, the row tools float over the end of the task name on the row you point at or are
+   typing in, so they take no column and the table reads as a plan. */
+.gantt.float-tools .g-names .grid-row { position: relative }
+.gantt.float-tools .g-names .grid-row .c-actions {
+  position: absolute; top: 0; bottom: 0; left: calc(var(--c-id) + var(--c-name)); transform: translateX(-100%);
+  width: auto; padding: 0 4px 0 18px; display: none; align-items: center;
+  background: linear-gradient(to right, transparent, var(--sunk) 16px)
+}
+.gantt.float-tools .g-names .grid-row:hover .c-actions,
+.gantt.float-tools .g-names .grid-row:focus-within .c-actions,
+.gantt.float-tools .g-names .grid-row .c-actions:has(.confirm) { display: flex }
+.gantt.float-tools .g-names .grid-row.project .c-actions { background: linear-gradient(to right, transparent, var(--accent-soft) 16px) }
+/* A label that would run past the edge of the chart sits on the bar's left instead. */
+.bar .lbl.left { left: auto; right: calc(100% + 8px); background: var(--surface); padding: 0 4px; border-radius: 3px; z-index: 1 }
+.budget-verdict .attention { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px }
