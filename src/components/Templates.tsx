@@ -19,6 +19,7 @@ export function shapeText(t: ProjectTemplate): string {
     s.milestones && plural(s.milestones, 'milestone'),
     t.risks?.length && plural(t.risks.length, 'RAID item'),
     t.stakeholders?.length && plural(t.stakeholders.length, 'stakeholder'),
+    t.raci?.rows.length && `RACI (${plural(t.raci.rows.length, 'row')})`,
   ].filter(Boolean).join(' · ')
 }
 
@@ -87,10 +88,11 @@ interface SaveProps {
 export function SaveTemplateDialog({ project, templates, dispatch, toast, onClose }: SaveProps) {
   const [name, setName] = useState(project.name)
   const [description, setDescription] = useState(project.description)
-  const [opts, setOpts] = useState<TemplateOptions>({ assignees: true, risks: true, stakeholders: true })
+  const [opts, setOpts] = useState<TemplateOptions>({ assignees: true, risks: true, stakeholders: true, raci: true })
   const [error, setError] = useState('')
   const openRisks = project.risks.filter((r) => !r.closed).length
   const people = project.stakeholders?.length ?? 0
+  const raciRows = project.raci?.rows.length ?? 0
   const same = templates.find((t) => !isBuiltIn(t) && t.name.trim().toLowerCase() === name.trim().toLowerCase())
   const clash = BUILT_IN_TEMPLATES.some((t) => t.name.toLowerCase() === name.trim().toLowerCase())
 
@@ -105,7 +107,7 @@ export function SaveTemplateDialog({ project, templates, dispatch, toast, onClos
   }
   const check = (key: keyof TemplateOptions, label: string, disabled = false) => (
     <label className="report-check">
-      <input type="checkbox" checked={opts[key] && !disabled} disabled={disabled} onChange={(e) => setOpts((o) => ({ ...o, [key]: e.target.checked }))} />
+      <input type="checkbox" checked={!!opts[key] && !disabled} disabled={disabled} onChange={(e) => setOpts((o) => ({ ...o, [key]: e.target.checked }))} />
       {label}
     </label>
   )
@@ -132,6 +134,7 @@ export function SaveTemplateDialog({ project, templates, dispatch, toast, onClos
           {check('assignees', 'Who each task is assigned to')}
           {check('risks', openRisks ? `Open RAID items (${openRisks}), without dates` : 'Open RAID items (none)', !openRisks)}
           {check('stakeholders', people ? `Stakeholders (${people}), without contact details` : 'Stakeholders (none)', !people)}
+          {check('raci', raciRows ? `RACI matrix (${plural(raciRows, 'row')}), with roles in place of people's names` : 'RACI matrix (none)', !raciRows)}
         </fieldset>
       </div>
       {same && <p className="note warn">You already have a template called “{same.name}”. Saving replaces it.</p>}

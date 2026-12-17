@@ -5,7 +5,7 @@ import { schedule } from './plan'
 import { linkProgram } from './program'
 import { seedState } from './storage'
 import { templateFromProject } from './templates'
-import type { AppState, AuditEntry, Baseline, BudgetLine, ChangeRequest, Lesson, Project, Risk, Stakeholder, Task, Ticket } from './types'
+import type { AppState, AuditEntry, Baseline, Raci, RaciCode, BudgetLine, ChangeRequest, Lesson, Project, Risk, Stakeholder, Task, Ticket } from './types'
 
 /**
  * Demo mode: a ready-made program of three linked projects that anyone can
@@ -105,6 +105,8 @@ export function demoState(asOf = today()): AppState {
     ],
   }
 
+  web.raci = webRaci(web)
+
   const app = mobileApp(D, launch.id)
   const support = supportReadiness(D)
   const linked = linkProgram({
@@ -128,6 +130,43 @@ export function demoState(asOf = today()): AppState {
   const templates = [templateFromProject(sup, 'Support readiness', { assignees: false, risks: true, stakeholders: true }, 'demo-tpl-support', D(-3),
     'Help articles and training so support is ready before a launch.')]
   return { ...linked, projects, templates, audit: demoAudit(asOf) }
+}
+
+/**
+ * The website's RACI matrix: plan tasks and two typed activities down the
+ * side, stakeholders and typed roles across. The redirect map has no A yet,
+ * so the check has something to flag.
+ */
+function webRaci(web: Project): Raci {
+  const task = (name: string) => web.tasks.find((t) => t.name === name)!.id
+  const who = (name: string) => web.stakeholders!.find((s) => s.name === name)!.id
+  const roles: Raci['roles'] = [
+    { id: 'wr-morgan', stakeholder: who('Morgan Reyes') },
+    { id: 'wr-pm', name: 'Project manager' },
+    { id: 'wr-casey', stakeholder: who('Casey Okafor') },
+    { id: 'wr-studio', name: 'Design studio' },
+    { id: 'wr-it', stakeholder: who('IT operations') },
+    { id: 'wr-support', stakeholder: who('Customer support team') },
+    { id: 'wr-legal', name: 'Legal' },
+  ]
+  const row = (id: string, at: { task?: string; name?: string }, letters: string): Raci['rows'][number] => {
+    // Letters in column order, `-` for blank: e.g. `A R C - - I -`.
+    const cells = Object.fromEntries(letters.split(' ').map((c, i) => [roles[i].id, c]).filter(([, c]) => c !== '-')) as Record<string, RaciCode>
+    return { id, ...at, cells }
+  }
+  return {
+    roles,
+    rows: [
+      row('wx-req', { task: task('Requirements document') }, 'A R C - C I -'),
+      row('wx-review', { task: task('Design review') }, 'A R C R - - -'),
+      row('wx-signoff', { task: task('Design sign-off') }, 'A R I C - - -'),
+      row('wx-content', { task: task('Content migration') }, 'I R A - - - C'),
+      row('wx-qa', { task: task('QA & fixes') }, '- A - - R C -'),
+      row('wx-launch', { task: task('Launch') }, 'A R C - R I -'),
+      row('wx-date', { name: 'Approve launch date' }, 'A R C - C I -'),
+      row('wx-redirects', { name: 'Redirect map for old URLs' }, '- C R - R - C'),
+    ],
+  }
 }
 
 /**

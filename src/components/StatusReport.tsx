@@ -49,6 +49,9 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const raidShown = Object.fromEntries(RISK_KINDS.map(([k]) => [k, raid[k] && openOf(k) > 0])) as Record<RiskKind, boolean>
   const [people, setPeople] = useState(true)
   const hasPeople = (project.stakeholders?.length ?? 0) > 0
+  // Off to start with: the matrix rarely changes week to week.
+  const [withRaci, setWithRaci] = useState(false)
+  const hasRaciRows = (project.raci?.rows.length ?? 0) > 0
   const [withBudget, setWithBudget] = useState(true)
   const hasBudget = (project.budget?.length ?? 0) > 0
   const [withEv, setWithEv] = useState(true)
@@ -61,9 +64,9 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
   const scopeId = scopes.some((t) => t.id === scope) ? scope : ''
 
   const generated = useMemo(
-    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, raid: raidShown, stakeholders: people, budget: withBudget, earnedValue: withEv && hasEv, changes: withChanges }),
+    () => statusReport(project, { scope: scopeId, asOf: asOfDay, health, summary, tickets, raid: raidShown, stakeholders: people, raci: withRaci && hasRaciRows, budget: withBudget, earnedValue: withEv && hasEv, changes: withChanges }),
     // raidShown follows from raid and the project.
-    [project, scopeId, asOfDay, health, summary, tickets, raid, people, withBudget, withEv, hasEv, withChanges],
+    [project, scopeId, asOfDay, health, summary, tickets, raid, people, withRaci, hasRaciRows, withBudget, withEv, hasEv, withChanges],
   )
   // The text can be touched up before copying; changing an option rebuilds it.
   const [text, setText] = useState(generated)
@@ -117,6 +120,9 @@ export function StatusReportDialog({ project, onClose, toast }: StatusReportProp
               <label className="report-check"><input type="checkbox" checked={tickets} onChange={(e) => setTickets(e.target.checked)} /> Open tickets</label>
               <label className="report-check" title={hasPeople ? 'Who owns or is affected by the tasks in this report' : 'The stakeholder register is empty'}>
                 <input type="checkbox" checked={people && hasPeople} disabled={!hasPeople} onChange={(e) => setPeople(e.target.checked)} /> Stakeholders
+              </label>
+              <label className="report-check" title={hasRaciRows ? 'Who is responsible, accountable, consulted and informed for each row in scope, from the RACI tab' : 'The RACI matrix has no rows'}>
+                <input type="checkbox" checked={withRaci && hasRaciRows} disabled={!hasRaciRows} onChange={(e) => setWithRaci(e.target.checked)} /> RACI
               </label>
               <label className="report-check" title={hasBudget ? 'Budget totals, and IO/PO lines that are over or close' : 'No budget lines on the Budget tab'}>
                 <input type="checkbox" checked={withBudget && hasBudget} disabled={!hasBudget} onChange={(e) => setWithBudget(e.target.checked)} /> Budget

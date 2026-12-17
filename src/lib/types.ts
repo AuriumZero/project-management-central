@@ -3,7 +3,7 @@ import type { CustomHoliday, WorkWeek } from './calendar'
 /** A calendar date stored as `YYYY-MM-DD`. */
 export type ISODate = string
 
-export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'budget' | 'changes' | 'closeout' | 'calendar'
+export type View = 'dashboard' | 'gantt' | 'board' | 'risks' | 'stakeholders' | 'raci' | 'budget' | 'changes' | 'closeout' | 'calendar'
 export type Zoom = 'day' | 'week' | 'month'
 export type Status = 'backlog' | 'todo' | 'doing' | 'done'
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
@@ -167,6 +167,41 @@ export interface Stakeholder {
   notes: string
 }
 
+/** A letter in the RACI matrix: Responsible, Accountable, Consulted or Informed. */
+export type RaciCode = 'R' | 'A' | 'C' | 'I'
+
+/**
+ * A row of the RACI matrix: a task or deliverable from the plan (`task`), or
+ * an activity typed in (`name`), such as `Approve budget`.
+ */
+export interface RaciRow {
+  id: string
+  /** Id of the plan task. Its name shows, and follows renames. */
+  task?: string
+  /** The typed activity, for a row that isn't a plan task. */
+  name?: string
+  /** Letters by column (role) id. Blank cells are left out. */
+  cells?: Record<string, RaciCode>
+}
+
+/**
+ * A column of the RACI matrix: someone from the stakeholder register
+ * (`stakeholder`), or a name or role typed in (`name`), such as `Legal`.
+ */
+export interface RaciRole {
+  id: string
+  /** Id of the stakeholder. Their name shows, and follows renames. */
+  stakeholder?: string
+  /** The typed name or role, for a column that isn't in the register. */
+  name?: string
+}
+
+/** Who is Responsible, Accountable, Consulted and Informed for each activity. Filled in by hand. */
+export interface Raci {
+  rows: RaciRow[]
+  roles: RaciRole[]
+}
+
 /**
  * One line of a project's budget, tracked against an IO (internal order) or
  * PO (purchase order) number. When one number funds several projects, each
@@ -322,6 +357,8 @@ export interface Project {
   savedBaselines?: Baseline[]
   /** The stakeholder register. Absent until the first one is added. */
   stakeholders?: Stakeholder[]
+  /** The RACI matrix. Absent until the first row or column is added. */
+  raci?: Raci
   /** Budget lines by IO/PO number. Absent until the first one is added. */
   budget?: BudgetLine[]
   /** The change request log. Absent until the first one is raised. */
@@ -376,6 +413,11 @@ export interface ProjectTemplate {
   risks?: Pick<Risk, 'name' | 'kind' | 'impact' | 'likelihood' | 'notes'>[]
   /** Standard stakeholders or roles, linked to template tasks by id. */
   stakeholders?: Omit<Stakeholder, 'id' | 'contact'>[]
+  /**
+   * The RACI matrix's rows and letters. Rows point at template tasks by id;
+   * columns are roles (typed names), never people from the register.
+   */
+  raci?: Raci
   /** The day it was saved. Absent on the built-in templates. */
   saved?: ISODate
 }
@@ -393,7 +435,7 @@ export interface AppState {
 }
 
 /** The kinds of thing the audit trail records changes to. */
-export type AuditKind = 'program' | 'project' | 'task' | 'ticket' | 'raid' | 'stakeholder' | 'budget' | 'change'
+export type AuditKind = 'program' | 'project' | 'task' | 'ticket' | 'raid' | 'stakeholder' | 'raciRow' | 'raciRole' | 'budget' | 'change'
 
 /** One field that changed, as display text. A missing `from` or `to` means it was blank. */
 export interface AuditField {

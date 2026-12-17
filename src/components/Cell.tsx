@@ -1,7 +1,7 @@
 import type { InputHTMLAttributes, KeyboardEvent } from 'react'
 
 /** A text input that saves when you leave it or press Enter, and reverts on Escape. */
-export function Cell({ value, onCommit, label, className = '', onKeyDown: extraKeyDown, ...rest }: {
+export function Cell({ value, onCommit, label, className = '', onKeyDown: extraKeyDown, onBlur: extraBlur, ...rest }: {
   value: string
   onCommit: (value: string) => void
   label: string
@@ -19,7 +19,7 @@ export function Cell({ value, onCommit, label, className = '', onKeyDown: extraK
       defaultValue={value}
       aria-label={label}
       onKeyDown={onKeyDown}
-      onBlur={(e) => { if (e.currentTarget.value !== value) onCommit(e.currentTarget.value) }}
+      onBlur={(e) => { if (e.currentTarget.value !== value) onCommit(e.currentTarget.value); extraBlur?.(e) }}
       {...rest}
     />
   )

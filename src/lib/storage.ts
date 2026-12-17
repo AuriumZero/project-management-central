@@ -7,7 +7,7 @@ import { CHANGE_KINDS, CHANGE_STATUSES, IMPACTS, LESSON_AREAS, LESSON_KINDS, LIN
 import { cleanOther, keepLinks } from './stakeholders'
 import { keepBudgetLinks } from './budget'
 import { keepChangeLinks } from './changes'
-import type { AppState, AuditChange, AuditEntry, AuditKind, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Project, ProgramView, ProjectTemplate, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
+import type { AppState, AuditChange, AuditEntry, AuditKind, Baseline, BudgetLine, ChangeEvent, ChangeRequest, CloseCheck, CloseItem, Closeout, CrossLink, Lesson, Dependency, Project, ProgramView, ProjectTemplate, Raci, RaciCode, RaciRole, RaciRow, TemplateTask, Risk, RiskChange, Stakeholder, Task, Ticket } from './types'
 import { linkProgram } from './program'
 
 /** Same key as the original single-file version, so saved data carries over (older shapes are upgraded on load). */
@@ -254,6 +254,8 @@ export function parseBackup(text: string): AppState | string {
       ...otherItems('affectedOther', s.affectedOther),
       notes: str(s.notes),
     }, taskIds))
+    // Files saved before the RACI matrix existed have none.
+    const raci = parseRaci(p.raci, taskIds, new Set(stakeholders.map((x) => x.id)))
     const amount = (value: unknown) => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 : 0)
     // Files saved before budgets existed have none.
     const budget: BudgetLine[] = (Array.isArray(p.budget) ? p.budget : []).filter(isObj).map((l) => keepBudgetLinks({
@@ -312,7 +314,7 @@ export function parseBackup(text: string): AppState | string {
       tickets,
       risks,
       seq: Math.max(Number(p.seq) || 0, ...tickets.map((t) => t.num), 0),
-      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' || p.view === 'calendar' ? p.view : 'gantt',
+      view: p.view === 'dashboard' || p.view === 'board' || p.view === 'risks' || p.view === 'stakeholders' || p.view === 'raci' || p.view === 'budget' || p.view === 'changes' || p.view === 'closeout' || p.view === 'calendar' ? p.view : 'gantt',
       zoom: oneOf(ZOOMS, p.zoom, 'day'),
       workWeek,
       ...(usHolidays ? { usHolidays } : {}),
@@ -320,6 +322,7 @@ export function parseBackup(text: string): AppState | string {
       ...(baseline ? { baseline } : {}),
       ...(savedBaselines.length ? { savedBaselines } : {}),
       ...(stakeholders.length ? { stakeholders } : {}),
+      ...(raci ? { raci } : {}),
       ...(budget.length ? { budget } : {}),
       ...(changes.length ? { changes } : {}),
       ...(closeout ? { closeout } : {}),
@@ -341,7 +344,7 @@ export function parseBackup(text: string): AppState | string {
   return linkProgram({ v: 3, current, projects, ...(program ? { program } : {}), ...(templates.length ? { templates } : {}), ...(audit.length ? { audit } : {}) })
 }
 
-const AUDIT_KINDS: readonly AuditKind[] = ['program', 'project', 'task', 'ticket', 'raid', 'stakeholder', 'budget', 'change']
+const AUDIT_KINDS: readonly AuditKind[] = ['program', 'project', 'task', 'ticket', 'raid', 'stakeholder', 'raciRow', 'raciRole', 'budget', 'change']
 
 /** The audit trail, keeping well-formed entries only. */
 function auditLog(value: unknown): AuditEntry[] {
@@ -430,6 +433,43 @@ function otherItems<K extends 'ownsOther' | 'affectedOther'>(key: K, value: unkn
   return items.length ? ({ [key]: items } as Partial<Record<K, string[]>>) : {}
 }
 
+const RACI_LETTERS = new Set<string>(['R', 'A', 'C', 'I'])
+
+/**
+ * A RACI matrix, or undefined when it is empty. Rows and columns whose task
+ * or stakeholder is missing become typed ones; letters in unknown columns
+ * are dropped. With no `stakeholderIds` (a template), every column is typed.
+ */
+export function parseRaci(value: unknown, taskIds: ReadonlySet<string>, stakeholderIds?: ReadonlySet<string>): Raci | undefined {
+  if (!isObj(value)) return undefined
+  const seen = new Set<string>()
+  const fresh = (id: unknown) => {
+    const v = str(id)
+    const out = v && !seen.has(v) ? v : makeId()
+    seen.add(out)
+    return out
+  }
+  const roles: RaciRole[] = (Array.isArray(value.roles) ? value.roles : []).filter(isObj).map((r) => {
+    const id = fresh(r.id)
+    const who = str(r.stakeholder)
+    if (who && stakeholderIds?.has(who)) return { id, stakeholder: who }
+    return { id, name: str(r.name).trim() || 'Unnamed' }
+  })
+  const roleIds = new Set(roles.map((r) => r.id))
+  const rows: RaciRow[] = (Array.isArray(value.rows) ? value.rows : []).filter(isObj).map((r) => {
+    const cells = Object.fromEntries(Object.entries(isObj(r.cells) ? r.cells : {})
+      .filter(([k, v]) => roleIds.has(k) && typeof v === 'string' && RACI_LETTERS.has(v))) as Record<string, RaciCode>
+    const task = str(r.task)
+    const name = str(r.name).trim()
+    return {
+      id: fresh(r.id),
+      ...(task && taskIds.has(task) ? { task } : { name: name || 'Untitled activity' }),
+      ...(Object.keys(cells).length ? { cells } : {}),
+    }
+  })
+  return rows.length || roles.length ? { rows, roles } : undefined
+}
+
 /** Version 1 stored predecessors as bare ids, which meant finish-to-start. */
 function parseDependency(value: unknown): Dependency | null {
   if (typeof value === 'string') return { id: value, type: 'FS', lag: 0 }
@@ -490,6 +530,7 @@ function parseTemplate(t: Record<string, unknown>): ProjectTemplate {
     affectedBy: ids(s.affectedBy),
     notes: str(s.notes),
   }))
+  const raci = parseRaci(t.raci, taskIds)
   return {
     id: str(t.id, makeId()),
     name: str(t.name, 'Untitled template'),
@@ -498,6 +539,7 @@ function parseTemplate(t: Record<string, unknown>): ProjectTemplate {
     tasks,
     ...(risks.length ? { risks } : {}),
     ...(stakeholders.length ? { stakeholders } : {}),
+    ...(raci ? { raci } : {}),
     ...(isValidDate(t.saved) ? { saved: t.saved } : {}),
   }
 }

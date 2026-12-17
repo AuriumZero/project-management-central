@@ -3,16 +3,18 @@ import { formatDay, toDay } from './dates'
 import { raidTiming } from './raidDates'
 import { kindLabel, raidIds } from './riskHistory'
 import { STATUSES } from './types'
-import type { AppState, ChangeRequest, Project, Risk, Stakeholder, Task, Ticket } from './types'
+import { lettersText, rowName } from './raci'
+import type { AppState, ChangeRequest, Project, RaciRole, RaciRow, Risk, Stakeholder, Task, Ticket } from './types'
 
 /** The kinds of thing search finds, in the order results are listed. */
-export type HitKind = 'task' | 'ticket' | 'raid' | 'stakeholder' | 'change'
+export type HitKind = 'task' | 'ticket' | 'raid' | 'stakeholder' | 'raci' | 'change'
 
 export const HIT_KINDS: ReadonlyArray<readonly [HitKind, string]> = [
   ['task', 'Tasks'],
   ['ticket', 'Tickets'],
   ['raid', 'RAID'],
   ['stakeholder', 'Stakeholders'],
+  ['raci', 'RACI'],
   ['change', 'Changes'],
 ]
 
@@ -22,6 +24,8 @@ export type Hit = { project: Project; ref: string; title: string; detail: string
   | { kind: 'ticket'; item: Ticket }
   | { kind: 'raid'; item: Risk }
   | { kind: 'stakeholder'; item: Stakeholder }
+  /** A row of the RACI matrix, or a typed column (people from the register are found as stakeholders). */
+  | { kind: 'raci'; item: RaciRow | RaciRole }
   | { kind: 'change'; item: ChangeRequest }
 )
 
@@ -111,7 +115,7 @@ export function around(text: string, word: string, width = 70): string {
 
 const day = (d: string) => formatDay(toDay(d))
 
-/** Finds tasks, tickets, RAID items, stakeholders and change requests, best match first within each kind. */
+/** Finds tasks, tickets, RAID items, stakeholders, RACI rows and change requests, best match first within each kind. */
 export function search(state: AppState, query: string, filters: SearchFilters, asOf: number): Hit[] {
   const words = terms(query)
   const kinds = new Set(filters.kinds.length ? filters.kinds : HIT_KINDS.map(([k]) => k))
@@ -175,6 +179,20 @@ export function search(state: AppState, query: string, filters: SearchFilters, a
           detail: [p.role, `${p.influence} influence`, `${p.interest} interest`].filter(Boolean).join(' · '),
           ...s,
         })
+      }
+    }
+    if (kinds.has('raci') && !filters.overdue && project.raci) {
+      const raci = project.raci
+      for (const row of raci.rows) {
+        const who = lettersText(row, raci, project.stakeholders)
+        const s = score(words, { ref: '', title: rowName(row, project.tasks), rest: [who] })
+        add({ kind: 'raci', item: row, project, ref: '', title: rowName(row, project.tasks), detail: who, ...s })
+      }
+      for (const role of raci.roles) {
+        if (role.stakeholder) continue
+        const s = score(words, { ref: '', title: role.name ?? '', rest: [] })
+        const rows = raci.rows.filter((r) => r.cells?.[role.id]).length
+        add({ kind: 'raci', item: role, project, ref: '', title: role.name || 'Unnamed', detail: `Column · ${rows} row${rows === 1 ? '' : 's'} filled in`, ...s })
       }
     }
     if (kinds.has('change') && !filters.overdue) {
