@@ -96,6 +96,9 @@ function useNarrow() {
 }
 
 /** Column widths in pixels; the grid is as wide as the visible columns. */
+/** With a mouse, the row tools float over the end of the task name on hover instead of taking a column. */
+const FLOAT_TOOLS = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches
+
 function columns(details: boolean, narrow: boolean, sized: Record<string, number> = {}) {
   const show = details && !narrow
   const w = (key: ResizableColumn, fallback: number) => show || key === 'name' ? sized[key] ?? fallback : 0
@@ -103,7 +106,7 @@ function columns(details: boolean, narrow: boolean, sized: Record<string, number
     show,
     id: 32,
     name: w('name', narrow ? 140 : 220),
-    actions: narrow ? 58 : 112,
+    actions: narrow ? 58 : FLOAT_TOOLS ? 0 : 112,
     start: w('start', 112),
     finish: w('finish', 112),
     days: w('days', 46),
@@ -139,7 +142,8 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   // The table pane can be dragged narrower than its columns, like Microsoft Project's split view.
   const [gridWidth, setGridWidth] = useState<number | null>(savedGridWidth)
   const [paneWidth, setPaneWidth] = useState(1200)
-  const fallback = Math.max(360, Math.round(paneWidth * 0.5))
+  // The chart gets most of the room by default; drag the splitter to widen the table.
+  const fallback = Math.max(480, Math.round(paneWidth * 0.4))
   const left = chartOnly ? 0 : narrow ? full : Math.min(full, Math.max(200, gridWidth ?? fallback))
 
   const rows = useMemo(() => outline(tasks), [tasks])
@@ -211,6 +215,26 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   const scroller = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const headClip = useRef<HTMLDivElement>(null)
+
+  // The part of the chart in view, so a bar's label can sit on its left when the right side is cut off.
+  const [view, setView] = useState<{ from: number; to: number } | null>(null)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    let frame = 0
+    const update = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const from = el.scrollLeft
+        setView((v) => (v && Math.abs(v.from - from) < 4 && v.to - v.from === el.clientWidth - left ? v : { from, to: from + el.clientWidth - left }))
+      })
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    ro?.observe(el)
+    return () => { cancelAnimationFrame(frame); el.removeEventListener('scroll', update); ro?.disconnect() }
+  }, [left])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -540,7 +564,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
   } as CSSProperties
 
   return (
-    <div className={`gantt${col.show ? ' details' : ''}${chartOnly ? ' chart-only' : ''}`} ref={scroller} style={gridStyle}>
+    <div className={`gantt${col.show ? ' details' : ''}${chartOnly ? ' chart-only' : ''}${FLOAT_TOOLS && !narrow ? ' float-tools' : ''}`} ref={scroller} style={gridStyle}>
       <AssigneeList project={project} />
       <div className="g-inner" style={{ width: left + layout.width }}>
         <div className="g-head">
@@ -680,6 +704,9 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
               const overdue = flag.overdue !== null
               const label = `${t.name}${!t.milestone && t.progress ? ` · ${t.progress}%` : ''}${t.assignee ? ` · ${t.assignee}` : ''}${variance ? ` · ${formatVariance(variance)}` : ''}${overdue ? ` · ${flag.overdue}d overdue` : ''}`
               const crit = isCritical(t.id)
+              // About 6.5px a character at 12px: flip the label to the bar's left when it would run out of view.
+              const labelWidth = label.length * 6.5 + 10
+              const flip = bar.kind !== 'milestone' && !!view && x + width + labelWidth > view.to && x - labelWidth >= view.from
               const free = slackById?.get(t.id)
               const flagText = hasFlags(flag) ? describeFlags(t, flag, project.baseline) : ''
               const title = (!slackById || free === undefined ? t.name
@@ -703,7 +730,7 @@ export function GanttChart({ project, dispatch, onEditTask, toast, details, crit
                   </>}
                   {group && <div className="fill" style={{ width: `${t.progress}%` }} />}
                   <div className="link-dot" data-link="1" title="Drag onto another task to link them" />
-                  <span className={`lbl${(variance && variance > 0) || overdue ? ' late' : ''}`}>{label}</span>
+                  <span className={`lbl${(variance && variance > 0) || overdue ? ' late' : ''}${flip ? ' left' : ''}`}>{label}</span>
                 </div>
               )
             })}

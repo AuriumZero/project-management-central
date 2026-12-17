@@ -100,3 +100,16 @@ test('switches to the dark theme and remembers it', async ({ page }) => {
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
+
+test('shows a plan row\'s tools on hover and flips labels that would run off the chart', async ({ page }) => {
+  await page.goto('./?demo')
+  await page.getByRole('navigation', { name: 'Projects' }).getByText('Website relaunch').first().click()
+  await page.getByRole('tab', { name: 'Plan & Gantt' }).click()
+  const edit = page.getByRole('button', { name: 'Edit Wireframes' })
+  await expect(edit).toBeHidden()
+  await page.locator('.g-name[data-row="5"]').hover()
+  await expect(edit).toBeVisible()
+  // Both date columns fit beside the names with no tools column.
+  await expect(page.getByRole('columnheader', { name: 'Finish' })).toBeInViewport()
+  await expect(page.locator('.bar .lbl.left').first()).toBeAttached()
+})

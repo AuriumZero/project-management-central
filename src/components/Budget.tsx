@@ -169,7 +169,7 @@ export function BudgetView({ project, program, onEdit, dispatch, toast }: Budget
         </div>
         <p className={`budget-verdict ${budget.totals.state}`}>
           {flagged
-            ? `${flagged} line${flagged === 1 ? ' needs' : 's need'} attention.`
+            ? <button className="link-btn attention" onClick={() => setFlaggedOnly(true)} title="Show only the lines over budget or with nothing approved">{`${flagged} line${flagged === 1 ? ' needs' : 's need'} attention.`}</button>
             : budget.totals.state === 'empty' ? 'No amounts entered yet.' : 'Every line is within budget.'}
         </p>
       </section>
