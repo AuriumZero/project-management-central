@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { BaselineDialog, baselineName, HolidaysDialog, ImportDialog, ProjectDialog, RestoreDialog, TaskDialog, TicketDialog } from './components/Dialogs'
 import { BudgetLineDialog, BudgetView } from './components/Budget'
 import { CalendarView } from './components/CalendarView'
@@ -23,8 +24,8 @@ import type { RiskLogHandle } from './components/RiskLog'
 import { TicketBoard } from './components/TicketBoard'
 import { isFiltered, NO_FILTERS } from './components/TicketBoard'
 import type { DueFilter, TicketFilters } from './components/TicketBoard'
-import type { WorkWeek } from './lib/calendar'
 import { formatDay, today } from './lib/dates'
+import { HEALTH_NAMES, scheduleHealth } from './lib/statusReport'
 import { clearDemo, DEMO_IDS, demoState, demoUrl, isDemoUrl, loadDemo, saveDemo } from './lib/demo'
 import { projectStats } from './lib/schedule'
 import { hasProgram, programName, programOpen } from './lib/program'
@@ -40,6 +41,7 @@ import { historyReducer, initHistory } from './state/history'
 import { useWhatIf } from './state/useWhatIf'
 import { WhatIfPanel } from './components/WhatIf'
 import { ExportMenu } from './components/ExportMenu'
+import { PlanOptions } from './components/PlanOptions'
 import { useDataFile } from './state/useDataFile'
 import { currentProject } from './state/reducer'
 
@@ -78,7 +80,9 @@ const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 /** Whether the project has anything to export. */
 const hasContent = (p: Project) => p.tasks.length > 0 || p.risks.length > 0 || !!p.stakeholders?.length || !!p.budget?.length || !!p.changes?.length
 
-const holidayCount = (p: Project) => (p.usHolidays ? 1 : 0) + (p.customHolidays?.length ?? 0)
+/** The workbook holds every part of the project, whichever tab you export from. */
+const EXPORT_TITLE = 'Download the plan, Gantt chart, tickets, RAID log, stakeholders, budget and change requests as an Excel file'
+
 /** e.g. ` · US + 2` on the toolbar button, empty when no holidays are on. */
 function holidayLabel(p: Project): string {
   const n = p.customHolidays?.length ?? 0
@@ -511,7 +515,18 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
           </>
         ) : (
           <>
-            <ProjectHeader project={project} onEdit={() => setDialog({ kind: 'project', isNew: false })} onReport={() => setDialog({ kind: 'report' })} onHistory={() => setDialog({ kind: 'history' })} />
+            <ProjectHeader
+              project={project}
+              compact={project.view !== 'dashboard'}
+              onEdit={() => setDialog({ kind: 'project', isNew: false })}
+              onReport={() => setDialog({ kind: 'report' })}
+              onHistory={() => setDialog({ kind: 'history' })}
+            >
+              <div className="seg" role="group" aria-label="Undo and redo">
+                <button disabled={whatIf.active ? !whatIf.changes.length : !history.past.length} onClick={() => whatIf.dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
+                <button disabled={whatIf.active || !history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z">Redo</button>
+              </div>
+            </ProjectHeader>
             <div className="toolbar">
               <div className="tabs" role="tablist" aria-label="View">
                 <button role="tab" aria-selected={project.view === 'dashboard'} onClick={() => dispatch({ type: 'setView', view: 'dashboard' })}>Dashboard</button>
@@ -524,121 +539,140 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
                 <button role="tab" aria-selected={project.view === 'closeout'} onClick={() => dispatch({ type: 'setView', view: 'closeout' })}>Close-out</button>
                 <button role="tab" aria-selected={project.view === 'calendar'} onClick={() => dispatch({ type: 'setView', view: 'calendar' })} title="Milestones, due dates and RAID key dates by month (C)" aria-keyshortcuts="C">Calendar</button>
               </div>
-              <div className="tools">
-                {project.view === 'dashboard' || project.view === 'closeout' || project.view === 'calendar' ? null : project.view === 'board' ? (
-                  <>
-                    <button className="btn" onClick={() => importInput.current?.click()} title="Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.">Import</button>
-                    <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
-                  </>
-                ) : project.view === 'changes' ? (
-                  <>
-                    <div className="seg" role="group" aria-label="History">
-                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
+            </div>
+            {project.view === 'dashboard' || project.view === 'closeout' || project.view === 'calendar' ? null : (
+              // Every working tab lays out the same way: what you see on the left, what you do on the right.
+              <div className="viewbar">
+                <div className="tools view-tools">
+                  {project.view === 'board' ? (
+                    <div className="filters" role="search" aria-label="Ticket filters">
+                      <input
+                        className="input filter"
+                        type="search"
+                        placeholder="Filter tickets"
+                        aria-label="Filter tickets"
+                        value={filters.query}
+                        onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+                      />
+                      <select
+                        className="input"
+                        aria-label="Ticket type"
+                        value={filters.type}
+                        onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TicketType | '' }))}
+                      >
+                        <option value="">All types</option>
+                        {TICKET_TYPES.map((t) => <option key={t} value={t}>{capitalize(t)}</option>)}
+                      </select>
+                      <select
+                        className="input deliverable"
+                        aria-label="Deliverable"
+                        title="Show tickets for one plan task. A parent task includes its subtasks' tickets."
+                        value={filters.deliverable ?? ''}
+                        onChange={(e) => setFilters((f) => ({ ...f, deliverable: e.target.value }))}
+                      >
+                        <option value="">All deliverables</option>
+                        <option value="none">Not linked to a task</option>
+                        {outline(project.tasks).map(({ task, depth }) => (
+                          <option key={task.id} value={task.id}>{depth ? '\u00a0\u00a0\u00a0' : ''}{task.name || 'Untitled'}</option>
+                        ))}
+                      </select>
+                      <select
+                        className="input"
+                        aria-label="Due date"
+                        value={filters.due ?? ''}
+                        onChange={(e) => setFilters((f) => ({ ...f, due: e.target.value as DueFilter }))}
+                      >
+                        <option value="">Any due date</option>
+                        <option value="overdue">Overdue</option>
+                        <option value="week">Due this week</option>
+                        <option value="next14">Due in the next 14 days</option>
+                        <option value="none">No due date</option>
+                        <option value="range">Due between…</option>
+                      </select>
+                      {filters.due === 'range' && (
+                        <span className="due-range">
+                          <input className="input" type="date" aria-label="Due from" value={filters.dueFrom ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueFrom: e.target.value }))} />
+                          <span aria-hidden="true">–</span>
+                          <input className="input" type="date" aria-label="Due to" value={filters.dueTo ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueTo: e.target.value }))} />
+                        </span>
+                      )}
+                      {isFiltered(filters) && <button className="btn ghost small" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}
                     </div>
-                    <ExportMenu title="Download the plan, RAID log, budget and change requests as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
-                    <button className="btn primary" onClick={() => setDialog({ kind: 'change' })}>+ Change request</button>
-                  </>
-                ) : project.view === 'budget' ? (
-                  <>
+                  ) : project.view === 'budget' ? (
                     <div className="seg" role="group" aria-label="Budget view">
                       <button aria-pressed={!earned} onClick={() => setEarned(() => false)} title="IO and PO lines with approved, committed and spent amounts">Lines</button>
                       <button aria-pressed={earned} onClick={() => setEarned(() => true)} title="Cost and schedule performance from the budget, the baseline and % complete">Earned value</button>
                     </div>
-                    <div className="seg" role="group" aria-label="History">
-                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
-                    </div>
-                    <button className="btn" onClick={() => importInput.current?.click()} title="Add budget lines from an .xlsx or .csv file with an IO/PO number column and Approved, Committed or Spent amounts">Import</button>
-                    <ExportMenu title="Download the plan, Gantt chart, RAID log, stakeholders and budget as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
-                    <button className="btn primary" onClick={() => setDialog({ kind: 'budget' })}>+ Budget line</button>
-                  </>
-                ) : project.view === 'stakeholders' ? (
-                  <>
-                    <div className="seg" role="group" aria-label="History">
-                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
-                    </div>
-                    <ExportMenu title="Download the plan, Gantt chart, RAID log and stakeholder register as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
-                    <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
-                  </>
-                ) : project.view === 'risks' ? (
-                  <>
-                    <div className="seg" role="group" aria-label="History">
-                      <button disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
-                    </div>
-                    <ExportMenu title="Download the plan, Gantt chart and RAID log as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
-                    <button className="btn primary" onClick={() => risks.current?.addRisk()} title="Add a risk, or an item of the type you're showing">+ Item</button>
-                  </>
-                ) : (
-                  <>
-                    <div className="seg" role="group" aria-label="Zoom">
-                      {ZOOMS.map((z) => (
-                        <button key={z} aria-pressed={project.zoom === z} onClick={() => dispatch({ type: 'setZoom', zoom: z })}>{capitalize(z)}</button>
-                      ))}
-                    </div>
-                    <select
-                      className="input"
-                      aria-label="Working days"
-                      title="Which days count toward task durations"
-                      value={project.workWeek}
-                      onChange={(e) => dispatch({ type: 'setWorkWeek', workWeek: e.target.value as WorkWeek })}
-                    >
-                      <option value="weekdays">Mon–Fri</option>
-                      <option value="all">7 days a week</option>
-                    </select>
-                    <div className="seg">
-                      <button
-                        aria-pressed={holidayCount(project) > 0}
-                        aria-haspopup="dialog"
-                        onClick={() => setDialog({ kind: 'holidays' })}
-                        title="Choose holidays that count as days off: US federal holidays and your own"
-                      >Holidays{holidayLabel(project)}</button>
-                    </div>
-                    <div className="seg" role="group" aria-label="Schedule insights">
-                      <button
-                        aria-pressed={critical}
-                        onClick={() => setCritical((v) => !v)}
-                        title="Highlight the tasks that set the finish date: if any of them slips, the project finishes later"
-                      >Critical path</button>
-                      <button
-                        aria-pressed={whatIf.active}
-                        onClick={whatIf.active ? whatIf.discard : whatIf.start}
-                        title="Try slipping a task and see how the finish and critical path move, before you change the plan"
-                      >What-if</button>
-                      <button
-                        aria-pressed={!!project.baseline && showBaseline}
-                        aria-haspopup="dialog"
-                        onClick={() => setDialog({ kind: 'baseline' })}
-                        title="Save the plan as it is now, then see how far tasks slip from it"
-                      >Baseline{project.savedBaselines?.length && project.baseline ? `: ${baselineName(project.baseline)}` : ''}</button>
-                      <button
-                        aria-pressed={flags}
-                        onClick={() => setFlags((v) => !v)}
-                        title="Flag tasks that are past their finish date, tasks finishing later than the baseline, and tasks whose assignee is booked for more than a full day"
-                      >Flags</button>
-                    </div>
-                    <div className="seg" role="group" aria-label="History">
-                      <button disabled={whatIf.active ? !whatIf.changes.length : !history.past.length} onClick={() => whatIf.dispatch({ type: 'undo' })} title="Undo (Ctrl+Z)">Undo</button>
-                      <button disabled={whatIf.active || !history.future.length} onClick={() => dispatch({ type: 'redo' })} title="Redo (Ctrl+Shift+Z)">Redo</button>
-                    </div>
-                    <button className="btn hide-narrow" aria-pressed={details} onClick={() => setDetails((d) => !d)}>
-                      {details ? 'Hide columns' : 'Show columns'}
-                    </button>
-                    <button className="btn" onClick={() => gantt.current?.scrollToToday()}>Today</button>
+                  ) : project.view === 'gantt' ? (
+                    <>
+                      <div className="seg" role="group" aria-label="Zoom">
+                        {ZOOMS.map((z) => (
+                          <button key={z} aria-pressed={project.zoom === z} onClick={() => dispatch({ type: 'setZoom', zoom: z })}>{capitalize(z)}</button>
+                        ))}
+                        <button onClick={() => gantt.current?.scrollToToday()} aria-keyshortcuts="T" title="Scroll the chart to today (T)">Today</button>
+                      </div>
+                      <div className="seg" role="group" aria-label="Schedule insights">
+                        <button
+                          aria-pressed={critical}
+                          onClick={() => setCritical((v) => !v)}
+                          title="Highlight the tasks that set the finish date: if any of them slips, the project finishes later"
+                        >Critical path</button>
+                        <button
+                          aria-pressed={!!project.baseline && showBaseline}
+                          aria-haspopup="dialog"
+                          onClick={() => setDialog({ kind: 'baseline' })}
+                          title="Save the plan as it is now, then see how far tasks slip from it"
+                        >Baseline{project.savedBaselines?.length && project.baseline ? `: ${baselineName(project.baseline)}` : ''}</button>
+                        <button
+                          aria-pressed={flags}
+                          onClick={() => setFlags((v) => !v)}
+                          title="Flag tasks that are past their finish date and tasks finishing later than the baseline"
+                        >Flags</button>
+                        <button
+                          aria-pressed={whatIf.active}
+                          onClick={whatIf.active ? whatIf.discard : whatIf.start}
+                          title="Try slipping a task and see how the finish and critical path move, before you change the plan"
+                        >What-if</button>
+                      </div>
+                      <PlanOptions
+                        details={details}
+                        onDetails={() => setDetails((d) => !d)}
+                        workWeek={project.workWeek}
+                        onWorkWeek={(workWeek) => dispatch({ type: 'setWorkWeek', workWeek })}
+                        holidays={holidayLabel(project)}
+                        onHolidays={() => setDialog({ kind: 'holidays' })}
+                      />
+                    </>
+                  ) : null}
+                </div>
+                <div className="tools action-tools">
+                  {project.view === 'gantt' && (
                     <button
                       className="btn"
                       onClick={() => setGanttOnly(true)}
                       title="Hide the task table, sidebar and toolbar to show the chart alone, for presenting (G)"
                       aria-keyshortcuts="G"
                     >Gantt only</button>
-                    <ExportMenu title="Download the plan, Gantt chart and RAID log as an Excel file" disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
-                    <button className="btn primary" onClick={() => gantt.current?.addTask()}>+ Task</button>
-                  </>
-                )}
+                  )}
+                  {(project.view === 'board' || project.view === 'budget') && (
+                    <button
+                      className="btn"
+                      onClick={() => importInput.current?.click()}
+                      title={project.view === 'board'
+                        ? 'Add tickets from an .xlsx or .csv file. A Deliverable column links each one to a plan task.'
+                        : 'Add budget lines from an .xlsx or .csv file with an IO/PO number column and Approved, Committed or Spent amounts'}
+                    >Import</button>
+                  )}
+                  <ExportMenu title={EXPORT_TITLE} disabled={!hasContent(project)} onExcel={() => void exportExcel()} onSmartsheet={() => void exportSmartsheet()} />
+                  {project.view === 'gantt' ? <button className="btn primary" onClick={() => gantt.current?.addTask()}>+ Task</button>
+                    : project.view === 'board' ? <button className="btn primary" onClick={() => setDialog({ kind: 'ticket' })}>+ Ticket</button>
+                    : project.view === 'risks' ? <button className="btn primary" onClick={() => risks.current?.addRisk()} title="Add a risk, or an item of the type you're showing">+ Item</button>
+                    : project.view === 'stakeholders' ? <button className="btn primary" onClick={() => setDialog({ kind: 'stakeholder' })}>+ Stakeholder</button>
+                    : project.view === 'budget' ? <button className="btn primary" onClick={() => setDialog({ kind: 'budget' })}>+ Budget line</button>
+                    : <button className="btn primary" onClick={() => setDialog({ kind: 'change' })}>+ Change request</button>}
+                </div>
               </div>
-            </div>
+            )}
             {project.view === 'dashboard' ? (
               <Dashboard
                 project={project}
@@ -651,59 +685,6 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
               />
             ) : project.view === 'board' ? (
               <>
-              <div className="filters" role="search" aria-label="Ticket filters">
-                <input
-                  className="input filter"
-                  type="search"
-                  placeholder="Filter tickets"
-                  aria-label="Filter tickets"
-                  value={filters.query}
-                  onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-                />
-                <select
-                  className="input"
-                  aria-label="Ticket type"
-                  value={filters.type}
-                  onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TicketType | '' }))}
-                >
-                  <option value="">All types</option>
-                  {TICKET_TYPES.map((t) => <option key={t} value={t}>{capitalize(t)}</option>)}
-                </select>
-                <select
-                  className="input deliverable"
-                  aria-label="Deliverable"
-                  title="Show tickets for one plan task. A parent task includes its subtasks' tickets."
-                  value={filters.deliverable ?? ''}
-                  onChange={(e) => setFilters((f) => ({ ...f, deliverable: e.target.value }))}
-                >
-                  <option value="">All deliverables</option>
-                  <option value="none">Not linked to a task</option>
-                  {outline(project.tasks).map(({ task, depth }) => (
-                    <option key={task.id} value={task.id}>{depth ? '\u00a0\u00a0\u00a0' : ''}{task.name || 'Untitled'}</option>
-                  ))}
-                </select>
-                <select
-                  className="input"
-                  aria-label="Due date"
-                  value={filters.due ?? ''}
-                  onChange={(e) => setFilters((f) => ({ ...f, due: e.target.value as DueFilter }))}
-                >
-                  <option value="">Any due date</option>
-                  <option value="overdue">Overdue</option>
-                  <option value="week">Due this week</option>
-                  <option value="next14">Due in the next 14 days</option>
-                  <option value="none">No due date</option>
-                  <option value="range">Due between…</option>
-                </select>
-                {filters.due === 'range' && (
-                  <span className="due-range">
-                    <input className="input" type="date" aria-label="Due from" value={filters.dueFrom ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueFrom: e.target.value }))} />
-                    <span aria-hidden="true">–</span>
-                    <input className="input" type="date" aria-label="Due to" value={filters.dueTo ?? ''} onChange={(e) => setFilters((f) => ({ ...f, dueTo: e.target.value }))} />
-                  </span>
-                )}
-                {isFiltered(filters) && <button className="btn ghost small" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>}
-              </div>
               <TicketBoard
                 project={project}
                 filters={filters}
@@ -774,27 +755,59 @@ export default function App({ initialState, fileAccess, demo = isDemoUrl() }: Ap
   )
 }
 
-function ProjectHeader({ project, onEdit, onReport, onHistory }: { project: NonNullable<ReturnType<typeof currentProject>>; onEdit: () => void; onReport: () => void; onHistory: () => void }) {
+function ProjectHeader({ project, compact, onEdit, onReport, onHistory, children }: {
+  project: NonNullable<ReturnType<typeof currentProject>>
+  /** One line on the working tabs, so the plan, board and logs get the room; the Dashboard keeps the full header. */
+  compact: boolean
+  onEdit: () => void
+  onReport: () => void
+  onHistory: () => void
+  /** Undo and redo, which work on every tab. */
+  children?: ReactNode
+}) {
   const { percent, openTickets, span } = projectStats(project)
+  const health = compact ? scheduleHealth(project, today()) : null
+  const actions = (
+    <>
+      <button className="btn ghost small" onClick={onEdit}>Edit</button>
+      <button
+        className="btn small"
+        aria-haspopup="dialog"
+        onClick={onReport}
+        title="Write a status update for the project or one parent task, ready to copy into an email or chat"
+      >Status report</button>
+      <button
+        className="btn ghost small"
+        aria-haspopup="dialog"
+        onClick={onHistory}
+        title="Undo several steps at once, and see the audit trail of every change: what, when and who (H)"
+        aria-keyshortcuts="H"
+      >History</button>
+      {children}
+    </>
+  )
+  if (compact) {
+    return (
+      <div className="phead compact">
+        <div className="title-row">
+          <h1 title={project.description || undefined}>{project.name}</h1>
+          {health && <span className={`health-pill ${health.health}`} title={health.why[0].toUpperCase() + health.why.slice(1)}>{HEALTH_NAMES[health.health]}</span>}
+          <span className="head-meta">
+            <span>{percent}% complete</span>
+            {span && <span>{formatDay(span[0])} – {formatDay(span[1], { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
+            <span>{openTickets} open {openTickets === 1 ? 'ticket' : 'tickets'}</span>
+          </span>
+        </div>
+        <div className="head-actions">{actions}</div>
+      </div>
+    )
+  }
   return (
     <div className="phead">
       <div>
         <div className="title-row">
           <h1>{project.name}</h1>
-          <button className="btn ghost small" onClick={onEdit}>Edit</button>
-          <button
-            className="btn small"
-            aria-haspopup="dialog"
-            onClick={onReport}
-            title="Write a status update for the project or one parent task, ready to copy into an email or chat"
-          >Status report</button>
-          <button
-            className="btn ghost small"
-            aria-haspopup="dialog"
-            onClick={onHistory}
-            title="Undo several steps at once, and see the audit trail of every change: what, when and who (H)"
-            aria-keyshortcuts="H"
-          >History</button>
+          {actions}
         </div>
         {project.description && <p className="desc">{project.description}</p>}
       </div>
