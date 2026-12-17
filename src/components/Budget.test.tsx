@@ -7,6 +7,17 @@ import type { AppState } from '../lib/types'
 import { seedOnPlan, seedProgram } from '../test/seed'
 
 describe('Budget', () => {
+  it('shows just the lines that need attention when you click the count', async () => {
+    const user = userEvent.setup()
+    render(<App initialState={seedOnPlan()} />)
+    await user.click(screen.getByRole('tab', { name: 'Budget' }))
+    await user.click(within(screen.getByRole('region', { name: 'Budget totals' })).getByRole('button', { name: '1 line needs attention.' }))
+    expect(screen.getByLabelText('Only over budget')).toBeChecked()
+    const table = screen.getByRole('table', { name: 'Budget lines' })
+    expect(within(table).getByRole('button', { name: 'PO-40251' })).toBeInTheDocument()
+    expect(within(table).queryByRole('button', { name: 'PO-40218' })).not.toBeInTheDocument()
+  })
+
   it('lists the sample budget with totals and flags', async () => {
     const user = userEvent.setup()
     render(<App initialState={seedOnPlan()} />)
